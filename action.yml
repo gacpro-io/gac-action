@@ -1,5 +1,5 @@
-name: 'GAC Pro Governance-as-Code'
-description: 'Pull a policy bundle from GAC Pro, verify its signature, evaluate it with OPA, and post results'
+name: 'GaCPro Governance-as-Code'
+description: 'Pull a policy bundle from GaCPro, verify its signature, evaluate it with OPA, and post results'
 inputs:
   facts:
     description: 'Path to the facts JSON file'
@@ -16,13 +16,13 @@ inputs:
     required: false
     default: 'false'
   token:
-    description: 'GAC Pro API token (repository secret GACPRO_TOKEN)'
+    description: 'GaCPro API token (repository secret GACPRO_TOKEN)'
     required: true
   system-id:
-    description: 'AI system ID in GAC Pro'
+    description: 'AI system ID in GaCPro'
     required: true
   base-url:
-    description: 'GAC Pro API base URL'
+    description: 'GaCPro API base URL'
     required: false
     default: 'https://gacpro.io'
   comment:
@@ -48,7 +48,7 @@ runs:
           macOS/X64)   ASSET=opa_darwin_amd64;        SHA=48aec3a9c7c9f54200dc213010905369f1c14ecc0594585b3fa41ae7a218c753 ;;
           macOS/ARM64) ASSET=opa_darwin_arm64_static; SHA=50d4a57dfad46f63332c2a48b5fec641ecd6ae925399d3b08e9fc90de47bf1e6 ;;
           Windows/X64) ASSET=opa_windows_amd64.exe;   SHA=100c670c28844018c8f5ed90e9fed4866f39eb03c79be59426dfd54ad79c9fc3 ;;
-          *) echo "::error::GAC Pro pins no OPA build for ${RUNNER_OS_NAME}/${RUNNER_ARCH_NAME}"; exit 1 ;;
+          *) echo "::error::GaCPro pins no OPA build for ${RUNNER_OS_NAME}/${RUNNER_ARCH_NAME}"; exit 1 ;;
         esac
         DIR="${RUNNER_TEMP}/gacpro-opa"
         mkdir -p "$DIR"
@@ -74,8 +74,14 @@ runs:
         args=()
         if [ -n "$SIGNER_IDENTITY" ]; then args+=(--signer-identity "$SIGNER_IDENTITY"); fi
         if [ -n "$SIGNER_ISSUER" ]; then args+=(--signer-issuer "$SIGNER_ISSUER"); fi
+        # BL-44: keep the exit code (0 pass, 1 denied, 2 config, 3 platform) for a later step in the
+        # same job; RUNNER_TEMP is per job and outside the repository. The step still fails as before.
+        set +e
         node "${{ github.action_path }}/dist/release/cli.mjs" evaluate \
           --token "$GACPRO_TOKEN" \
           --system "$GACPRO_SYSTEM_ID" \
           --base-url "$GACPRO_BASE_URL" \
           --commit "${{ github.sha }}" "${args[@]}"
+        code=$?
+        echo "$code" > "${RUNNER_TEMP}/gacpro-evaluate-exit-code"
+        exit "$code"

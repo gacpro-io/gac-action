@@ -1,0 +1,17 @@
+Copyright (c) 2026 Thelonius LLC. All rights reserved.
+
+This software, including the GaCPro command-line tool (the GaCPro CLI), the GaCPro GitHub Action and
+runner, the GaCPro schemas and the GaCPro collector, is proprietary to Thelonius LLC.
+
+No licence is granted except as stated in the GaCPro Terms of Service (https://gacpro.io/terms), section 5
+"Software you run": while you have an active GaCPro account you may install and run this software for your
+own internal use with the GaCPro service. You may not sell, sublicense, rent or redistribute it, or offer it
+as a service to others.
+
+Versions published before August 1st, 2026 keep the licence they were published with.
+
+This software includes open-source components. Each is licensed by its authors under its own terms, listed
+in the THIRD_PARTY_NOTICES.txt file that ships with it and at https://gacpro.io/notices. Nothing in this
+licence or the GaCPro Terms of Service limits your rights under those licences.
+
+Contact: Thelonius LLC, 12430 68th Ave NE, Kirkland WA, 98034, admin@theloni.us.
