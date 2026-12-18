@@ -55,16 +55,24 @@ var CLI_VERSION;
 var init_version = __esm({
   "packages/gac-action/src/version.ts"() {
     "use strict";
-    CLI_VERSION = true ? "0.2.2" : fromPackageJson();
+    CLI_VERSION = true ? "0.3.0" : fromPackageJson();
   }
 });
 
 // packages/gac-action/src/errors.ts
+function nextForHttpStatus(status) {
+  if (status === 401 || status === 403 || status === 404) return "check the token: its purpose, its system and that it is not revoked (gac doctor shows what is loaded)";
+  if (status === 429) return "wait a minute, then run this command again";
+  if (status >= 500) return "run this command again; if it keeps failing, gac doctor checks GaCPro is reachable";
+  return DEFAULT_NEXT;
+}
 function formatError(err, verbose) {
   if (err instanceof GacError) {
     let message = `Error: ${err.message}`;
     if (err.detail) message += `
   ${err.detail}`;
+    message += `
+Next: ${err.next ?? DEFAULT_NEXT}`;
     if (verbose && err.stack) message += `
 
 ${err.stack}`;
@@ -72,12 +80,15 @@ ${err.stack}`;
   }
   if (err instanceof Error) {
     let message = `Error: ${err.message}`;
+    message += `
+Next: ${DEFAULT_NEXT}`;
     if (verbose && err.stack) message += `
 
 ${err.stack}`;
     return { message, code: EXIT_PLATFORM };
   }
-  return { message: "Error: unexpected failure", code: EXIT_PLATFORM };
+  return { message: `Error: unexpected failure
+Next: ${DEFAULT_NEXT}`, code: EXIT_PLATFORM };
 }
 function failureStepSummary(err) {
   const code2 = err instanceof GacError ? err.code : EXIT_PLATFORM;
@@ -91,7 +102,7 @@ function failureStepSummary(err) {
   }
   return lines.join("\n") + "\n";
 }
-var EXIT_CONFIG, EXIT_PLATFORM, GacError, ConfigError, PlatformError;
+var EXIT_CONFIG, EXIT_PLATFORM, GacError, ConfigError, PlatformError, DEFAULT_NEXT;
 var init_errors = __esm({
   "packages/gac-action/src/errors.ts"() {
     "use strict";
@@ -100,25 +111,29 @@ var init_errors = __esm({
     GacError = class extends Error {
       code;
       detail;
-      constructor(message, detail, code2 = EXIT_PLATFORM) {
+      /** BL-204: the one thing to do next, printed as a `Next:` line. */
+      next;
+      constructor(message, detail, code2 = EXIT_PLATFORM, next) {
         super(message);
         this.name = "GacError";
         this.code = code2;
         this.detail = detail;
+        this.next = next;
       }
     };
     ConfigError = class extends GacError {
-      constructor(message, detail) {
-        super(message, detail, EXIT_CONFIG);
+      constructor(message, detail, next) {
+        super(message, detail, EXIT_CONFIG, next);
         this.name = "ConfigError";
       }
     };
     PlatformError = class extends GacError {
-      constructor(message, detail) {
-        super(message, detail, EXIT_PLATFORM);
+      constructor(message, detail, next) {
+        super(message, detail, EXIT_PLATFORM, next);
         this.name = "PlatformError";
       }
     };
+    DEFAULT_NEXT = "gac doctor  (checks the token, system, signer and GaCPro address)";
   }
 });
 
@@ -13680,6 +13695,33 @@ var require_constants2 = __commonJS({
     9007199254740991;
     var MAX_SAFE_COMPONENT_LENGTH = 16;
     var MAX_SAFE_BUILD_LENGTH = MAX_LENGTH - 6;
+    var WHITESPACE_CHARACTERS = [
+      "	",
+      "\n",
+      "\v",
+      "\f",
+      "\r",
+      " ",
+      "\xA0",
+      "\u1680",
+      "\u2000",
+      "\u2001",
+      "\u2002",
+      "\u2003",
+      "\u2004",
+      "\u2005",
+      "\u2006",
+      "\u2007",
+      "\u2008",
+      "\u2009",
+      "\u200A",
+      "\u2028",
+      "\u2029",
+      "\u202F",
+      "\u205F",
+      "\u3000",
+      "\uFEFF"
+    ];
     var RELEASE_TYPES = [
       "major",
       "premajor",
@@ -13694,6 +13736,7 @@ var require_constants2 = __commonJS({
       MAX_SAFE_COMPONENT_LENGTH,
       MAX_SAFE_BUILD_LENGTH,
       MAX_SAFE_INTEGER,
+      WHITESPACE_CHARACTERS,
       RELEASE_TYPES,
       SEMVER_SPEC_VERSION,
       FLAG_INCLUDE_PRERELEASE: 1,
@@ -14594,6 +14637,197 @@ var require_lrucache = __commonJS({
   }
 });
 
+// node_modules/@npmcli/fs/node_modules/semver/internal/trim-comparator-whitespace.js
+var require_trim_comparator_whitespace = __commonJS({
+  "node_modules/@npmcli/fs/node_modules/semver/internal/trim-comparator-whitespace.js"(exports, module) {
+    "use strict";
+    var {
+      MAX_LENGTH,
+      MAX_SAFE_BUILD_LENGTH,
+      WHITESPACE_CHARACTERS
+    } = require_constants2();
+    var whitespace = new Uint8Array(65536);
+    for (const char of WHITESPACE_CHARACTERS) {
+      whitespace[char.charCodeAt(0)] = 1;
+    }
+    var isWhitespace = (char) => char !== void 0 && whitespace[char.charCodeAt(0)] === 1;
+    var isVersionPrefix = (char) => char === "v" || char === "=" || isWhitespace(char);
+    var isDigit = (char) => char !== void 0 && char >= "0" && char <= "9";
+    var isLetter = (char) => char !== void 0 && (char >= "a" && char <= "z" || char >= "A" && char <= "Z");
+    var isIdentifierCharacter = (char) => isDigit(char) || isLetter(char) || char === "-";
+    var isVersionStart = (char) => isDigit(char) || char === "x" || char === "X" || char === "*";
+    var findDigitsEndIndex = (range, start, limit, digitRuns) => {
+      if (!isDigit(range[start])) {
+        return start;
+      }
+      if (start >= digitRuns.start && start < digitRuns.end) {
+        return Math.min(start + limit, digitRuns.end);
+      }
+      if (start >= digitRuns.previousStart && start < digitRuns.previousEnd) {
+        return Math.min(start + limit, digitRuns.previousEnd);
+      }
+      let end = start + 1;
+      while (isDigit(range[end])) {
+        end++;
+      }
+      digitRuns.previousStart = digitRuns.start;
+      digitRuns.previousEnd = digitRuns.end;
+      digitRuns.start = start;
+      digitRuns.end = end;
+      return Math.min(start + limit, end);
+    };
+    var findVersionNumberEndIndex = (range, start, loose, digitRuns) => {
+      if (!loose && range[start] === "0") {
+        return start + 1;
+      }
+      return findDigitsEndIndex(range, start, loose ? MAX_LENGTH : MAX_LENGTH + 1, digitRuns);
+    };
+    var findPrereleaseIdentifierEndIndex = (range, start, loose, digitRuns) => {
+      const digitsEnd = findDigitsEndIndex(range, start, MAX_LENGTH, digitRuns);
+      if (isLetter(range[digitsEnd]) || range[digitsEnd] === "-") {
+        let end = digitsEnd + 1;
+        const limit = end + MAX_SAFE_BUILD_LENGTH;
+        while (end < limit && isIdentifierCharacter(range[end])) {
+          end++;
+        }
+        return end;
+      }
+      return findVersionNumberEndIndex(range, start, loose, digitRuns);
+    };
+    var findPrereleaseEndIndex = (range, start, loose, digitRuns) => {
+      const hyphen = range[start] === "-";
+      if (!loose && !hyphen) {
+        return start;
+      }
+      const identifierStart = start + (hyphen ? 1 : 0);
+      let end = findPrereleaseIdentifierEndIndex(range, identifierStart, loose, digitRuns);
+      if (end === identifierStart) {
+        if (!loose || !hyphen) {
+          return start;
+        }
+        end = findPrereleaseIdentifierEndIndex(range, start, loose, digitRuns);
+      }
+      while (range[end] === ".") {
+        const next = findPrereleaseIdentifierEndIndex(range, end + 1, loose, digitRuns);
+        if (next === end + 1) {
+          break;
+        }
+        end = next;
+      }
+      return end;
+    };
+    var findBuildIdentifierEndIndex = (range, start) => {
+      let end = start;
+      while (end - start < MAX_SAFE_BUILD_LENGTH && isIdentifierCharacter(range[end])) {
+        end++;
+      }
+      return end;
+    };
+    var findBuildEndIndex = (range, start) => {
+      if (range[start] !== "+") {
+        return start;
+      }
+      let end = findBuildIdentifierEndIndex(range, start + 1);
+      if (end === start + 1) {
+        return start;
+      }
+      while (range[end] === ".") {
+        const next = findBuildIdentifierEndIndex(range, end + 1);
+        if (next === end + 1) {
+          break;
+        }
+        end = next;
+      }
+      return end;
+    };
+    var findLooseFullVersionEndIndex = (range, start, digitRuns) => {
+      let end = start;
+      for (let component = 0; component < 3; component++) {
+        const next = findVersionNumberEndIndex(range, end, true, digitRuns);
+        if (next === end) {
+          return start;
+        }
+        end = next;
+        if (component < 2) {
+          if (range[end] !== ".") {
+            return start;
+          }
+          end++;
+        }
+      }
+      const prereleaseEnd = findPrereleaseEndIndex(range, end, true, digitRuns);
+      return findBuildEndIndex(range, prereleaseEnd);
+    };
+    var findPartialVersionComponentEndIndex = (range, start, digitRuns) => {
+      if (isDigit(range[start])) {
+        return findVersionNumberEndIndex(range, start, false, digitRuns);
+      }
+      return isVersionStart(range[start]) ? start + 1 : start;
+    };
+    var findPartialVersionEndIndex = (range, start, digitRuns) => {
+      let end = findPartialVersionComponentEndIndex(range, start, digitRuns);
+      for (let component = 0; component < 2; component++) {
+        if (range[end] !== ".") {
+          return end;
+        }
+        const next = findPartialVersionComponentEndIndex(range, end + 1, digitRuns);
+        if (next === end + 1) {
+          return end;
+        }
+        end = next;
+      }
+      const prereleaseEnd = findPrereleaseEndIndex(range, end, false, digitRuns);
+      return findBuildEndIndex(range, prereleaseEnd);
+    };
+    var findVersionEndIndex = (range, start, digitRuns) => {
+      const fullVersionEnd = findLooseFullVersionEndIndex(range, start, digitRuns);
+      return fullVersionEnd !== start ? fullVersionEnd : findPartialVersionEndIndex(range, start, digitRuns);
+    };
+    var findRemovableWhitespaceIndex = (range, matchStart) => {
+      let position = matchStart;
+      if (isWhitespace(range[position])) {
+        position++;
+      }
+      if (range[position] === "<" || range[position] === ">") {
+        position++;
+      }
+      if (range[position] === "=") {
+        position++;
+      }
+      return isWhitespace(range[position]) ? position : -1;
+    };
+    var trimComparatorWhitespace = (range) => {
+      let result = "";
+      let copyFrom = 0;
+      let cursor = 0;
+      const digitRuns = { start: -1, end: -1, previousStart: -1, previousEnd: -1 };
+      while (cursor < range.length) {
+        const matchStart = cursor;
+        if (range[cursor] === "<" || range[cursor] === ">") {
+          cursor++;
+        } else if (!isVersionPrefix(range[cursor]) && !isVersionStart(range[cursor])) {
+          cursor++;
+          continue;
+        }
+        while (cursor < range.length && isVersionPrefix(range[cursor])) {
+          cursor++;
+        }
+        if (!isVersionStart(range[cursor])) {
+          continue;
+        }
+        const whitespacePosition = findRemovableWhitespaceIndex(range, matchStart);
+        if (whitespacePosition !== -1) {
+          result += range.slice(copyFrom, whitespacePosition);
+          copyFrom = whitespacePosition + 1;
+        }
+        cursor = findVersionEndIndex(range, cursor, digitRuns);
+      }
+      return result + range.slice(copyFrom);
+    };
+    module.exports = trimComparatorWhitespace;
+  }
+});
+
 // node_modules/@npmcli/fs/node_modules/semver/classes/range.js
 var require_range = __commonJS({
   "node_modules/@npmcli/fs/node_modules/semver/classes/range.js"(exports, module) {
@@ -14675,7 +14909,7 @@ var require_range = __commonJS({
         const hr = loose ? re2[t.HYPHENRANGELOOSE] : re2[t.HYPHENRANGE];
         range = range.replace(hr, hyphenReplace(this.options.includePrerelease));
         debug5("hyphen replace", range);
-        range = range.replace(re2[t.COMPARATORTRIM], comparatorTrimReplace);
+        range = trimComparatorWhitespace(range);
         debug5("comparator trim", range);
         range = range.replace(re2[t.TILDETRIM], tildeTrimReplace);
         debug5("tilde trim", range);
@@ -14745,11 +14979,11 @@ var require_range = __commonJS({
     var Comparator = require_comparator();
     var debug5 = require_debug();
     var SemVer = require_semver();
+    var trimComparatorWhitespace = require_trim_comparator_whitespace();
     var {
       safeRe: re2,
       src,
       t,
-      comparatorTrimReplace,
       tildeTrimReplace,
       caretTrimReplace
     } = require_re();
@@ -15833,9 +16067,9 @@ var require_polyfill = __commonJS({
       utimes
     } = __require("fs/promises");
     var {
-      dirname: dirname7,
+      dirname: dirname8,
       isAbsolute: isAbsolute5,
-      join: join16,
+      join: join17,
       parse: parse3,
       resolve: resolve7,
       sep: sep4,
@@ -15931,7 +16165,7 @@ var require_polyfill = __commonJS({
       ]);
     }
     async function checkParentDir(destStat, src, dest, opts) {
-      const destParent = dirname7(dest);
+      const destParent = dirname8(dest);
       const dirExists = await pathExists(destParent);
       if (dirExists) {
         return getStatsForCopy(destStat, src, dest, opts);
@@ -15947,8 +16181,8 @@ var require_polyfill = __commonJS({
       );
     }
     async function checkParentPaths(src, srcStat, dest) {
-      const srcParent = resolve7(dirname7(src));
-      const destParent = resolve7(dirname7(dest));
+      const srcParent = resolve7(dirname8(src));
+      const destParent = resolve7(dirname8(dest));
       if (destParent === srcParent || destParent === parse3(destParent).root) {
         return;
       }
@@ -16092,8 +16326,8 @@ var require_polyfill = __commonJS({
       const dir = await readdir2(src);
       for (let i = 0; i < dir.length; i++) {
         const item = dir[i];
-        const srcItem = join16(src, item);
-        const destItem = join16(dest, item);
+        const srcItem = join17(src, item);
+        const destItem = join17(dest, item);
         const { destStat } = await checkPaths(srcItem, destItem, opts);
         await startCopy(destStat, srcItem, destItem, opts);
       }
@@ -16101,7 +16335,7 @@ var require_polyfill = __commonJS({
     async function onLink(destStat, src, dest) {
       let resolvedSrc = await readlink(src);
       if (!isAbsolute5(resolvedSrc)) {
-        resolvedSrc = resolve7(dirname7(src), resolvedSrc);
+        resolvedSrc = resolve7(dirname8(src), resolvedSrc);
       }
       if (!destStat) {
         return symlink(resolvedSrc, dest);
@@ -16116,7 +16350,7 @@ var require_polyfill = __commonJS({
         throw err;
       }
       if (!isAbsolute5(resolvedDest)) {
-        resolvedDest = resolve7(dirname7(dest), resolvedDest);
+        resolvedDest = resolve7(dirname8(dest), resolvedDest);
       }
       if (isSrcSubdir(resolvedSrc, resolvedDest)) {
         throw new ERR_FS_CP_EINVAL({
@@ -16166,7 +16400,7 @@ var require_cp = __commonJS({
 // node_modules/@npmcli/fs/lib/with-temp-dir.js
 var require_with_temp_dir = __commonJS({
   "node_modules/@npmcli/fs/lib/with-temp-dir.js"(exports, module) {
-    var { join: join16, sep: sep4 } = __require("path");
+    var { join: join17, sep: sep4 } = __require("path");
     var getOptions = require_get_options();
     var { mkdir: mkdir9, mkdtemp: mkdtemp2, rm: rm4 } = __require("fs/promises");
     var withTempDir = async (root, fn, opts) => {
@@ -16174,7 +16408,7 @@ var require_with_temp_dir = __commonJS({
         copy: ["tmpPrefix"]
       });
       await mkdir9(root, { recursive: true });
-      const target = await mkdtemp2(join16(`${root}${sep4}`, options.tmpPrefix || ""));
+      const target = await mkdtemp2(join17(`${root}${sep4}`, options.tmpPrefix || ""));
       let err;
       let result;
       try {
@@ -16199,13 +16433,13 @@ var require_with_temp_dir = __commonJS({
 var require_readdir_scoped = __commonJS({
   "node_modules/@npmcli/fs/lib/readdir-scoped.js"(exports, module) {
     var { readdir: readdir2 } = __require("fs/promises");
-    var { join: join16 } = __require("path");
+    var { join: join17 } = __require("path");
     var readdirScoped = async (dir) => {
       const results = [];
       for (const item of await readdir2(dir)) {
         if (item.startsWith("@")) {
-          for (const scopedItem of await readdir2(join16(dir, item))) {
-            results.push(join16(item, scopedItem));
+          for (const scopedItem of await readdir2(join17(dir, item))) {
+            results.push(join17(item, scopedItem));
           }
         } else {
           results.push(item);
@@ -16220,7 +16454,7 @@ var require_readdir_scoped = __commonJS({
 // node_modules/@npmcli/fs/lib/move-file.js
 var require_move_file = __commonJS({
   "node_modules/@npmcli/fs/lib/move-file.js"(exports, module) {
-    var { dirname: dirname7, join: join16, resolve: resolve7, relative: relative5, isAbsolute: isAbsolute5 } = __require("path");
+    var { dirname: dirname8, join: join17, resolve: resolve7, relative: relative6, isAbsolute: isAbsolute5 } = __require("path");
     var fs = __require("fs/promises");
     var pathExists = async (path2) => {
       try {
@@ -16241,7 +16475,7 @@ var require_move_file = __commonJS({
       if (!options.overwrite && await pathExists(destination)) {
         throw new Error(`The destination file exists: ${destination}`);
       }
-      await fs.mkdir(dirname7(destination), { recursive: true });
+      await fs.mkdir(dirname8(destination), { recursive: true });
       try {
         await fs.rename(source, destination);
       } catch (error62) {
@@ -16250,7 +16484,7 @@ var require_move_file = __commonJS({
           if (sourceStat.isDirectory()) {
             const files = await fs.readdir(source);
             await Promise.all(files.map(
-              (file2) => moveFile(join16(source, file2), join16(destination, file2), options, false, symlinks)
+              (file2) => moveFile(join17(source, file2), join17(destination, file2), options, false, symlinks)
             ));
           } else if (sourceStat.isSymbolicLink()) {
             symlinks.push({ source, destination });
@@ -16265,11 +16499,11 @@ var require_move_file = __commonJS({
         await Promise.all(symlinks.map(async ({ source: symSource, destination: symDestination }) => {
           let target = await fs.readlink(symSource);
           if (isAbsolute5(target)) {
-            target = resolve7(symDestination, relative5(symSource, target));
+            target = resolve7(symDestination, relative6(symSource, target));
           }
           let targetType = "file";
           try {
-            const targetStat = await fs.stat(resolve7(dirname7(symSource), target));
+            const targetStat = await fs.stat(resolve7(dirname8(symSource), target));
             if (targetStat.isDirectory()) {
               targetType = "junction";
             }
@@ -16734,7 +16968,7 @@ var require_entry_index = __commonJS({
     var {
       appendFile: appendFile2,
       mkdir: mkdir9,
-      readFile: readFile22,
+      readFile: readFile23,
       readdir: readdir2,
       rm: rm4,
       writeFile: writeFile9
@@ -16920,7 +17154,7 @@ ${hashEntry(stringified)}	${stringified}`);
     }
     module.exports.bucketEntries = bucketEntries;
     async function bucketEntries(bucket, filter) {
-      const data = await readFile22(bucket, "utf8");
+      const data = await readFile23(bucket, "utf8");
       return _bucketEntries(data, filter);
     }
     function _bucketEntries(data) {
@@ -22241,7 +22475,7 @@ var require_verify = __commonJS({
   "node_modules/cacache/lib/verify.js"(exports, module) {
     "use strict";
     var {
-      readFile: readFile22,
+      readFile: readFile23,
       rm: rm4,
       stat: stat2,
       truncate,
@@ -22459,7 +22693,7 @@ var require_verify = __commonJS({
     }
     module.exports.lastRun = lastRun;
     async function lastRun(cache2) {
-      const data = await readFile22(path2.join(cache2, "_lastverified"), { encoding: "utf8" });
+      const data = await readFile23(path2.join(cache2, "_lastverified"), { encoding: "utf8" });
       return /* @__PURE__ */ new Date(+data);
     }
   }
@@ -37093,9 +37327,9 @@ var require_url = __commonJS({
   "node_modules/tuf-js/dist/utils/url.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.join = join16;
+    exports.join = join17;
     var url_1 = __require("url");
-    function join16(base3, path2) {
+    function join17(base3, path2) {
       return new url_1.URL(ensureTrailingSlash(base3) + removeLeadingSlash(path2)).toString();
     }
     function ensureTrailingSlash(path2) {
@@ -41739,7 +41973,9 @@ function fixedEntries() {
       ],
       secret_names: ["GACPRO_TOKEN"],
       unlocks: { connector_kinds: ["sbom"], checks: [...CI_GATE_CHECKS], blueprint_slots: ["ci_cd"] },
-      prerequisites: []
+      prerequisites: [],
+      // BL-280: the check before its SBOM step (the SBOM step reuses the CI job the check adds).
+      ranks_before: ["sbom-push"]
     },
     {
       code: "ci-gate:gitlab",
@@ -41749,16 +41985,22 @@ function fixedEntries() {
       effort_min: 15,
       privilege: { level: "read_only" },
       subject: "system",
-      verified_by: { kind: "ci_submission_received" },
+      // BL-280: like GitHub, only a signed or signed-in run counts (an unsigned token run never marks it done).
+      verified_by: { kind: "ci_submission_received", trusted_only: true },
+      // BL-280: a public gitlab.com project needs no token (Setup shows "Connect without a token" first); these are the token route.
       steps: [
         "In GaCPro, open Settings \u2192 API tokens and create a token for the CI gate purpose for this system.",
-        "Save it as the masked CI/CD variable GACPRO_TOKEN.",
-        "Run the command in the repository; it adds the job to .gitlab-ci.yml on a new branch for review.",
-        "Merge the change; this step is done when the first signed check arrives."
+        "Save it as the masked and protected CI/CD variable GACPRO_TOKEN.",
+        "Run the command in the repository; it adds the job on a new branch for review.",
+        "Merge the change; this step is done when the first signed check arrives.",
+        // BL-284 (T2 default): report-only until the customer opts in.
+        "Optional, when you are ready: set the CI/CD variable GACPRO_ENFORCE to true to fail the pipeline on a denied policy. Until then a denial only shows as a warning."
       ],
       secret_names: ["GACPRO_TOKEN"],
       unlocks: { connector_kinds: ["sbom"], checks: [...CI_GATE_CHECKS], blueprint_slots: ["ci_cd"] },
-      prerequisites: []
+      prerequisites: [],
+      // BL-280: the check before its SBOM step (the SBOM step reuses the CI job the check adds).
+      ranks_before: ["sbom-push"]
     },
     {
       code: "sbom-push",
@@ -41769,10 +42011,12 @@ function fixedEntries() {
       privilege: { level: "read_only" },
       subject: "system",
       verified_by: { kind: "bom_received" },
+      // BL-280: no `gac enable` generator, so these are done by hand (and the CI sign-in can't send an SBOM: it needs a token).
       steps: [
-        "In GaCPro, create a token for the SBOM push purpose for this system and save it as the CI secret GACPRO_TOKEN.",
-        "Run the command in the repository; it adds an SBOM step to the CI workflow on a new branch for review.",
-        "Merge the change; this step is done when the first SBOM arrives."
+        "In GaCPro, open Settings \u2192 API tokens and create a token for the SBOM push purpose for this system.",
+        "Save it in your CI settings as a masked, protected variable named GACPRO_TOKEN.",
+        "Add a pipeline step that builds a CycloneDX or SPDX SBOM and posts it with that token to /api/ci/systems/SYSTEM_ID/boms, where SYSTEM_ID is the ID under Connect a repository (Copy ID).",
+        "This step is done when the first SBOM arrives."
       ],
       secret_names: ["GACPRO_TOKEN"],
       unlocks: { connector_kinds: ["sbom"], checks: [], blueprint_slots: [] },
@@ -41788,8 +42032,7 @@ function fixedEntries() {
       subject: "connector",
       verified_by: { kind: "tag_observed", keys: ["environment", "env", "stage"] },
       steps: [
-        "Add a tag named environment (production, staging or development) to the resources in your infrastructure code.",
-        "Run the command in the repository; it proposes the tags on a new branch for review.",
+        "Add a tag named environment (production, staging or development) to the resources in your infrastructure code, on a new branch for review.",
         "Apply the change; this step is done when GaCPro sees the tag on the next collection."
       ],
       secret_names: [],
@@ -41824,8 +42067,10 @@ function fixedEntries() {
       verified_by: { kind: "scan_results_received" },
       steps: [
         "In GaCPro, create a token for the local scan purpose for this system and set it as GACPRO_TOKEN in your shell or CI.",
+        "Set GACPRO_SYSTEM_ID to the system ID (Copy ID is under Connect a repository), unless the repository already has .gacpro/config.json.",
         "Run the command in the repository; it scans your checkout and uploads only the extracted facts."
       ],
+      cli_args: "scan",
       secret_names: ["GACPRO_TOKEN"],
       unlocks: { connector_kinds: [], checks: [], blueprint_slots: [] },
       prerequisites: []
@@ -42065,18 +42310,18 @@ var init_trust_generated = __esm({
       "cli": {
         "npm": {
           "name": "@gacpro/cli",
-          "version": "0.2.1",
-          "integrity": "sha512-nd0X+jA4fxq6k8pFgbZfxmd2jLuK8HPpNR15CXlF458ymaKwHgxMEna5dCfuioHhEa7sdBfgQbKIxVi0z+erZQ==",
-          "release_url": "https://github.com/channelmatter/gacpro-runner/releases/download/cli-v0.2.1/",
-          "cli_sha256": "8d28b238579076c4db6e041dedf45a8f3376f246ea0e34ab30020d72bd8ada3f",
+          "version": "0.2.2",
+          "integrity": "sha512-NkVQbo7uQEtwY6ynizcdviiKb3Yo67IlOIZ05XFnBKEyNGt/7/6p78Pnqol9ZnOrIVZFEG0wJ2HC7SLbC7Ot1w==",
+          "release_url": "https://github.com/channelmatter/gacpro-runner/releases/download/cli-v0.2.2/",
+          "cli_sha256": "55f5977946158a173688c41431193570a0771c173bdbff2cfdd4453a9af5301c",
           "certificate_identity_regexp": "^https://github\\.com/channelmatter/FedSec/\\.github/workflows/cli-release\\.yml@refs/tags/cli-v[0-9]+\\.[0-9]+\\.[0-9]+$",
           "certificate_oidc_issuer": "https://token.actions.githubusercontent.com"
         }
       },
       "action": {
         "repo": "gacpro-io/gac-action",
-        "version": "0.2.1",
-        "commit_sha": "eb3bb0336d9366d22e8d14c95ed84ecf4fa3ca92"
+        "version": "0.2.2",
+        "commit_sha": "36b6890f96a45d1814ebdba594f0396dd27877e9"
       }
     };
   }
@@ -42124,6 +42369,15 @@ var init_distribution = __esm({
 });
 
 // packages/core/src/services/gac-workflow-service.ts
+function versionAtLeast(v, min) {
+  const a = v.replace(/^v/, "").split(".").map((x) => Number.parseInt(x, 10));
+  const b = min.split(".").map((x) => Number.parseInt(x, 10));
+  for (let i = 0; i < 3; i += 1) {
+    const x = Number.isFinite(a[i]) ? a[i] : 0;
+    if (x !== b[i]) return x > b[i];
+  }
+  return true;
+}
 function gacFactsTemplate(systemId, system = {}) {
   const status = system.deployment_status && DEPLOYMENT_STATUSES.has(system.deployment_status) ? system.deployment_status : "development";
   return {
@@ -42142,17 +42396,33 @@ function resolveGacActionRef(envRef, trust = GACPRO_TRUST, environment = null) {
   const ref2 = typeof envRef === "string" ? envRef.trim() : "";
   return GAC_ACTION_SHA_REF.test(ref2) ? { ref: ref2, comment: null, source: "environment" } : null;
 }
+function startingFactsStep(systemId, system) {
+  const json3 = JSON.stringify(gacFactsTemplate(systemId, system));
+  if (json3.includes("'")) throw new Error("facts template must not contain a single quote");
+  return `      - name: GaCPro starting facts (kept if ${GAC_FACTS_PATH2} exists)
+        run: test -f ${GAC_FACTS_PATH2} || { mkdir -p .gacpro && printf '%s\\n' '${json3}' > ${GAC_FACTS_PATH2}; }
+`;
+}
 function buildGacWorkflow(input2) {
   const trust = input2.trust ?? GACPRO_TRUST;
   if (!SYSTEM_ID.test(input2.systemId)) {
     return { ok: false, status: 422, error: "Choose one system; the workflow is generated per system." };
   }
-  if (input2.provider !== "github_actions") {
+  if (input2.provider !== "github_actions" && input2.provider !== "gitlab_ci") {
     return { ok: false, status: 422, error: `${input2.provider} is not yet supported by the generated workflow. Run \`${gacCliCommand("init", trust)}\` in the repository for step-by-step setup.` };
   }
+  const auth = input2.auth ?? "token";
+  if (auth === "oidc" && !(typeof input2.workspaceId === "string" && SYSTEM_ID.test(input2.workspaceId))) {
+    return { ok: false, status: 422, error: "Choose one workspace; CI signs in to one workspace and system." };
+  }
+  if (input2.provider === "gitlab_ci") return buildGitlabCi(input2, trust, auth);
   const action = resolveGacActionRef(input2.actionRef, trust, input2.environment ?? null);
   if (!action) {
     return { ok: false, status: 503, error: GAC_CI_UNAVAILABLE };
+  }
+  if (auth === "oidc" && action.source === "trust") {
+    const pin = gacActionPin(trust);
+    if (!pin || !versionAtLeast(pin.version, GAC_ACTION_OIDC_MIN_VERSION)) return { ok: false, status: 503, error: GAC_CI_UNAVAILABLE };
   }
   let origin;
   try {
@@ -42163,16 +42433,8 @@ function buildGacWorkflow(input2) {
   if (origin.protocol !== "https:") {
     return { ok: false, status: 422, error: "CI needs your deployed HTTPS API address; localhost cannot receive a GitHub Actions run." };
   }
-  const isProduction = input2.environment === "production";
-  const prod = trust.signer.production;
-  let signer;
-  if (isProduction && prod.identity) {
-    signer = { identity: prod.identity, issuer: prod.issuer, which: "production" };
-  } else if (!isProduction) {
-    signer = { identity: trust.signer.non_production.identity, issuer: trust.signer.non_production.issuer, which: "non_production" };
-  } else {
-    return { ok: false, status: 503, error: GAC_CI_UNAVAILABLE };
-  }
+  const signer = resolveGacSigner(input2.environment, trust);
+  if (!signer) return { ok: false, status: 503, error: GAC_CI_UNAVAILABLE };
   const config_yaml = `name: Governance check
 on: [push, pull_request]
 permissions:
@@ -42186,12 +42448,14 @@ jobs:
       - uses: ${THIRD_PARTY_ACTIONS.setupNode.uses} # ${THIRD_PARTY_ACTIONS.setupNode.version}
         with:
           node-version: '22.22.2'
-      - uses: ${action.ref}${action.comment ? ` # ${action.comment}` : ""}
+${auth === "oidc" ? startingFactsStep(input2.systemId, input2.system) : ""}      - uses: ${action.ref}${action.comment ? ` # ${action.comment}` : ""}
         with:
           system-id: '${input2.systemId}'
           base-url: '${origin.origin}'
-          token: \${{ secrets.${GAC_TOKEN_SECRET2} }}
-          facts: ${GAC_FACTS_PATH2}
+${auth === "oidc" ? `          auth: oidc
+          workspace-id: '${input2.workspaceId}'
+` : `          token: \${{ secrets.${GAC_TOKEN_SECRET2} }}
+`}          facts: ${GAC_FACTS_PATH2}
           signer-identity: '${signer.identity}'
           signer-issuer: '${signer.issuer}'
 `;
@@ -42202,14 +42466,127 @@ jobs:
     action_ref: action.ref,
     action_ref_source: action.source,
     origin: origin.origin,
-    secret_name: GAC_TOKEN_SECRET2,
+    auth,
+    secret_name: auth === "oidc" ? null : GAC_TOKEN_SECRET2,
     facts_path: GAC_FACTS_PATH2,
     facts_json: `${JSON.stringify(gacFactsTemplate(input2.systemId, input2.system), null, 2)}
 `,
-    signer: signer.which
+    signer: signer.which,
+    config_path: GAC_WORKFLOW_PATH
   };
 }
-var GAC_TOKEN_SECRET2, GAC_FACTS_PATH2, GAC_CI_UNAVAILABLE, DEPLOYMENT_STATUSES, SYSTEM_ID, GAC_ACTION_SHA_REF, THIRD_PARTY_ACTIONS, GAC_ACTION_FALLBACK_ENVIRONMENTS;
+function resolveGacSigner(environment, trust) {
+  const prod = trust.signer.production;
+  if (environment === "production") return prod.identity ? { identity: prod.identity, issuer: prod.issuer, which: "production" } : null;
+  return { identity: trust.signer.non_production.identity, issuer: trust.signer.non_production.issuer, which: "non_production" };
+}
+function buildGitlabCi(input2, trust, auth) {
+  let origin;
+  try {
+    origin = new URL(input2.origin);
+  } catch {
+    return { ok: false, status: 422, error: "CI needs your deployed HTTPS API address." };
+  }
+  if (origin.protocol !== "https:") {
+    return { ok: false, status: 422, error: "CI needs your deployed HTTPS API address; localhost cannot receive a GitLab CI run." };
+  }
+  const runnerUrl = trust.runner.archive_url;
+  const runnerSha = trust.runner.archive_sha256;
+  if (!runnerUrl || !runnerSha || !HTTPS_URL.test(runnerUrl) || !SHA256.test(runnerSha)) return { ok: false, status: 503, error: GAC_CI_UNAVAILABLE };
+  const signer = resolveGacSigner(input2.environment, trust);
+  if (!signer) return { ok: false, status: 503, error: GAC_CI_UNAVAILABLE };
+  const facts = JSON.stringify(gacFactsTemplate(input2.systemId, input2.system));
+  if (facts.includes("'")) throw new Error("facts template must not contain a single quote");
+  const oidc = auth === "oidc";
+  const signIn = oidc ? `    # Sign in: swap this job's GitLab ID token for a 10-minute GAC Pro token. Neither token is printed.
+    - |
+      GACPRO_TOKEN="$(node -e '
+        fetch(process.env.GACPRO_BASE_URL + "/api/ci/oidc/exchange", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id_token: process.env.GACPRO_EXCHANGE_ID_TOKEN }),
+        }).then(async (r) => {
+          if (!r.ok) { process.stderr.write("GAC Pro sign-in refused (HTTP " + r.status + "). Is this project trusted for the system, and is this a push to the default branch?\\n"); process.exit(2); }
+          process.stdout.write((await r.json()).token);
+        }).catch((e) => { process.stderr.write(String(e) + "\\n"); process.exit(2); });
+      ')"
+      export GACPRO_TOKEN
+` : `    # The masked CI/CD variable GACPRO_TOKEN must reach this pipeline (a protected variable skips other branches).
+    - test -n "$GACPRO_TOKEN" || { echo "GACPRO_TOKEN is not set for this pipeline. In Settings > CI/CD > Variables, untick Protect variable."; exit 2; }
+`;
+  const config_yaml = `# GAC Pro governance check (generated by GAC Pro Setup; regenerate it there rather than editing the pins).
+# Include it from .gitlab-ci.yml:
+#   include:
+#     - local: ${GITLAB_CI_PATH}
+gacpro-governance-check:
+  stage: test
+  image: ${GITLAB_CI_IMAGE}
+  variables:
+    GACPRO_BASE_URL: "${origin.origin}"
+    GACPRO_SYSTEM_ID: "${input2.systemId}"
+    GACPRO_RUNNER_URL: "${runnerUrl}"
+    GACPRO_RUNNER_SHA256: "${runnerSha}"
+    GACPRO_SIGNER_IDENTITY: "${signer.identity}"
+    GACPRO_SIGNER_ISSUER: "${signer.issuer}"
+  # BL-284: a denial is reported, not blocking, until the CI/CD variable GACPRO_ENFORCE is "true".
+  allow_failure:
+    exit_codes: [${GITLAB_CI_REPORT_ONLY_EXIT}]
+  id_tokens:
+${oidc ? `    GACPRO_EXCHANGE_ID_TOKEN:
+      aud: gacpro-ci:${input2.workspaceId}:${input2.systemId}
+` : ""}    GACPRO_SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
+    - curl -fsSL -o /usr/local/bin/opa ${GITLAB_CI_OPA_URL} && chmod +x /usr/local/bin/opa
+    - curl -fsSL --proto '=https' -o gacpro-runner.tgz "$GACPRO_RUNNER_URL"
+    - echo "$GACPRO_RUNNER_SHA256  gacpro-runner.tgz" | sha256sum --check --strict -
+    - mkdir -p /opt/gacpro-runner && tar -xzf gacpro-runner.tgz -C /opt/gacpro-runner --no-same-owner
+    # Starting facts, kept if ${GAC_FACTS_PATH2} exists
+    - test -f ${GAC_FACTS_PATH2} || { mkdir -p .gacpro && printf '%s\\n' '${facts}' > ${GAC_FACTS_PATH2}; }
+${signIn}  script:
+    - node /opt/gacpro-runner/cli.mjs doctor --base-url "$GACPRO_BASE_URL"
+      --signer-identity "$GACPRO_SIGNER_IDENTITY" --signer-issuer "$GACPRO_SIGNER_ISSUER"
+    # BL-284: sign the evidence with this job's identity. Public Sigstore accepts gitlab.com only, so a self-managed
+    # instance uploads unsigned (recorded unverified) rather than failing the job.
+    - |
+      if [ "$CI_SERVER_HOST" = "gitlab.com" ]; then export GACPRO_SIGNING_ID_TOKEN="$GACPRO_SIGSTORE_ID_TOKEN"; fi
+      rc=0
+      node /opt/gacpro-runner/cli.mjs evaluate --base-url "$GACPRO_BASE_URL" --commit "$CI_COMMIT_SHA" \\
+        --signer-identity "$GACPRO_SIGNER_IDENTITY" --signer-issuer "$GACPRO_SIGNER_ISSUER" || rc=$?
+      enforce="$(printf '%s' "\${GACPRO_ENFORCE:-}" | tr '[:upper:]' '[:lower:]')"
+      if [ -n "$enforce" ] && [ "$enforce" != "true" ]; then echo "GACPRO_ENFORCE is '$GACPRO_ENFORCE', not true: reporting only."; fi
+      if [ "$rc" = 1 ] && [ "$enforce" != "true" ]; then
+        echo "Some policies were denied (see above). Reporting only: set the CI/CD variable GACPRO_ENFORCE to true to fail the pipeline on a denial."
+        exit ${GITLAB_CI_REPORT_ONLY_EXIT}
+      fi
+      exit $rc
+  rules:
+${oidc ? "" : `    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # A branch with an open merge request runs once (as the merge request), not twice.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_OPEN_MERGE_REQUESTS
+      when: never
+`}    - if: $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+`;
+  return {
+    ok: true,
+    config_yaml,
+    ci_provider: "gitlab_ci",
+    action_ref: runnerUrl,
+    action_ref_source: "trust",
+    origin: origin.origin,
+    auth,
+    secret_name: oidc ? null : GAC_TOKEN_SECRET2,
+    facts_path: GAC_FACTS_PATH2,
+    facts_json: `${JSON.stringify(gacFactsTemplate(input2.systemId, input2.system), null, 2)}
+`,
+    signer: signer.which,
+    config_path: GITLAB_CI_PATH
+  };
+}
+var GAC_TOKEN_SECRET2, GAC_FACTS_PATH2, GAC_ACTION_OIDC_MIN_VERSION, GAC_WORKFLOW_PATH, GAC_CI_UNAVAILABLE, DEPLOYMENT_STATUSES, SYSTEM_ID, GAC_ACTION_SHA_REF, THIRD_PARTY_ACTIONS, GAC_ACTION_FALLBACK_ENVIRONMENTS, GITLAB_CI_PATH, GITLAB_CI_INCLUDE, GITLAB_CI_IMAGE, GITLAB_CI_OPA_URL, GITLAB_CI_REPORT_ONLY_EXIT, HTTPS_URL, SHA256;
 var init_gac_workflow_service = __esm({
   "packages/core/src/services/gac-workflow-service.ts"() {
     "use strict";
@@ -42217,6 +42594,8 @@ var init_gac_workflow_service = __esm({
     init_distribution();
     GAC_TOKEN_SECRET2 = "GACPRO_TOKEN";
     GAC_FACTS_PATH2 = ".gacpro/facts.json";
+    GAC_ACTION_OIDC_MIN_VERSION = "0.3.0";
+    GAC_WORKFLOW_PATH = ".github/workflows/gacpro.yml";
     GAC_CI_UNAVAILABLE = "CI setup isn't switched on for this GaCPro environment yet. Contact GaCPro support.";
     DEPLOYMENT_STATUSES = /* @__PURE__ */ new Set(["development", "staging", "production", "retired"]);
     SYSTEM_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -42226,6 +42605,15 @@ var init_gac_workflow_service = __esm({
       setupNode: { uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020", version: "v4.4.0" }
     };
     GAC_ACTION_FALLBACK_ENVIRONMENTS = /* @__PURE__ */ new Set(["staging", "development", "test"]);
+    GITLAB_CI_PATH = ".gitlab/gacpro-ci.yml";
+    GITLAB_CI_INCLUDE = `include:
+  - local: ${GITLAB_CI_PATH}
+`;
+    GITLAB_CI_IMAGE = "node:22-bookworm-slim";
+    GITLAB_CI_OPA_URL = "https://openpolicyagent.org/downloads/v1.0.1/opa_linux_amd64_static";
+    GITLAB_CI_REPORT_ONLY_EXIT = 78;
+    HTTPS_URL = /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[^\s"'`$\\]*$/;
+    SHA256 = /^[0-9a-f]{64}$/;
   }
 });
 
@@ -44024,7 +44412,9 @@ async function apiGet(baseUrl, token2, path2) {
   });
   if (!res3.ok) {
     const body = await res3.json().catch(() => null);
-    throw new Error(`API error ${res3.status}: ${body?.error ?? res3.statusText}`);
+    const what = `GaCPro answered HTTP ${res3.status}${typeof body?.error === "string" ? ` (${body.error})` : ""} for ${path2.split("?")[0]}`;
+    const Err = res3.status >= 500 ? PlatformError : ConfigError;
+    throw new Err(what, void 0, nextForHttpStatus(res3.status));
   }
   return await res3.json();
 }
@@ -44097,6 +44487,21 @@ function deadlineWords(d) {
   if (d.kind === "recurring") return `every ${d.months} months`;
   return null;
 }
+function plainLine(v, max = 400) {
+  if (typeof v !== "string") return null;
+  const s = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  return s ? s.slice(0, max) : null;
+}
+function emptyDutiesLines(systemId, reason) {
+  const text7 = plainLine(reason?.text);
+  if (!text7) return [`No duties returned for system ${systemId} (check its markets and in-force rules).`, "Next: gac obligations  (what applies to this system)"];
+  const lines = [`No duties for system ${systemId}: ${text7}`];
+  const suggest = plainLine(reason?.suggest);
+  if (suggest) lines.push(`  ${suggest}`);
+  const date7 = typeof reason?.effective_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(reason.effective_date) ? reason.effective_date : null;
+  if (date7) lines.push(`  In force from ${date7}.`);
+  return lines;
+}
 async function runDuties(args) {
   const data = await apiGet(args.baseUrl, args.token, `/api/ci/systems/${encodeURIComponent(args.systemId)}/duties`);
   if (args.json) {
@@ -44104,7 +44509,7 @@ async function runDuties(args) {
     return;
   }
   if (!data.duties.length) {
-    console.log(`No duties for system ${data.system_id} yet. Run: gac obligations to see what applies.`);
+    for (const line2 of emptyDutiesLines(data.system_id, data.empty_reason)) console.log(line2);
     return;
   }
   for (const d of data.duties) {
@@ -44143,6 +44548,7 @@ var init_status = __esm({
   "packages/gac-action/src/status.ts"() {
     "use strict";
     init_env();
+    init_errors();
   }
 });
 
@@ -44215,18 +44621,220 @@ var init_origin = __esm({
   }
 });
 
+// packages/gac-action/src/setup.ts
+var setup_exports = {};
+__export(setup_exports, {
+  SETUP_DOCTOR_CHECKS: () => SETUP_DOCTOR_CHECKS,
+  TOKEN_LOAD_LINE: () => TOKEN_LOAD_LINE,
+  bannerLine: () => bannerLine,
+  canPrompt: () => canPrompt,
+  checkToken: () => checkToken,
+  doctorLinesFor: () => doctorLinesFor,
+  environmentOf: () => environmentOf,
+  fetchTokenSelf: () => fetchTokenSelf,
+  findCheckout: () => findCheckout,
+  nextLineFor: () => nextLineFor,
+  notSetUpError: () => notSetUpError,
+  requireSystem: () => requireSystem,
+  signerForOrigin: () => signerForOrigin,
+  tokenLine: () => tokenLine,
+  withNext: () => withNext
+});
+import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2, statSync } from "node:fs";
+import { basename as basename3, dirname as dirname6, join as join12, relative as relative3 } from "node:path";
+function findCheckout(cwd, fs = realFs) {
+  let dir = cwd;
+  let gitRoot = null;
+  for (; ; ) {
+    const cfg = configIn(dir, fs);
+    if (cfg) return readCheckout(dir, cfg, cwd, fs);
+    if (fs.exists(join12(dir, ".git"))) {
+      gitRoot = dir;
+      break;
+    }
+    const up = dirname6(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  if (gitRoot) return { root: gitRoot, configPath: null, config: null, problem: "missing", note: gitRoot === cwd ? null : `Using the repository at ${gitRoot}` };
+  const found = fs.children(cwd).map((c) => ({ c, cfg: configIn(join12(cwd, c), fs) })).filter((x) => x.cfg);
+  if (found.length === 1) return readCheckout(join12(cwd, found[0].c), found[0].cfg, cwd, fs);
+  const note = found.length > 1 ? `More than one set-up repository here (${found.map((x) => x.c).join(", ")}); cd into one` : null;
+  return { root: null, configPath: null, config: null, problem: "missing", note };
+}
+function readCheckout(root, configPath, cwd, fs) {
+  const note = root === cwd ? null : `Using the repository at ${relative3(cwd, root) || "."}`;
+  try {
+    const c = JSON.parse(fs.read(configPath));
+    if (c && typeof c === "object" && !Array.isArray(c)) return { root, configPath, config: c, problem: null, note };
+    return { root, configPath, config: null, problem: "not a JSON object", note };
+  } catch {
+    return { root, configPath, config: null, problem: "not valid JSON", note };
+  }
+}
+function notSetUpError(co) {
+  if (co.problem && co.problem !== "missing") {
+    return new ConfigError(`${GAC_DIR}/config.json in ${co.root ?? "this folder"} is ${co.problem}.`, void 0, "gac init  (rewrites .gacpro/config.json)");
+  }
+  return new ConfigError("This folder isn't set up for GaCPro.", co.note ?? void 0, 'gac init  (run it in the repository root; it needs a "Command-line setup" token)');
+}
+function requireSystem(flag2, co, env = process.env) {
+  const fromCfg = typeof co.config?.system_id === "string" && co.config.system_id ? co.config.system_id : void 0;
+  const id = flag2 || envVar("SYSTEM_ID", env) || fromCfg;
+  if (id) return id;
+  if (co.config) throw new ConfigError(`${GAC_DIR}/config.json names no system.`, void 0, "gac init  (or pass --system <id>)");
+  throw notSetUpError(co);
+}
+function environmentOf(origin) {
+  if (origin === PRODUCTION_ORIGIN) return "production";
+  if (origin === STAGING_ORIGIN) return "staging";
+  return "custom";
+}
+function signerForOrigin(origin, flags = {}) {
+  if (flags.identity || flags.issuer) {
+    if (!flags.identity || !flags.issuer) return { error: "Pass both --signer-identity and --signer-issuer, or neither (the signer then follows the GaCPro address)." };
+    return { identity: flags.identity, issuer: flags.issuer, warning: "Warning: --signer-identity / --signer-issuer override the signer pinned for this GaCPro address." };
+  }
+  const env = environmentOf(origin);
+  if (env === "staging") {
+    const np = GACPRO_TRUST.signer.non_production;
+    return { identity: np.identity, issuer: np.issuer, warning: null };
+  }
+  if (env === "production") {
+    const p = GACPRO_TRUST.signer.production;
+    if (!p.identity) return { error: "The production signer is not published yet; pass --signer-identity and --signer-issuer." };
+    return { identity: p.identity, issuer: p.issuer, warning: null };
+  }
+  return { error: `No signer is pinned for ${origin}; pass --signer-identity and --signer-issuer.` };
+}
+function bannerLine(o) {
+  const repoUrl = typeof o.co.config?.repo_url === "string" ? o.co.config.repo_url : null;
+  const repo = repoUrl ? repoUrl.replace(/^https?:\/\/[^/]+\//, "").replace(/\.git$/, "") : o.co.root ? basename3(o.co.root) : "no repository";
+  const env = environmentOf(o.origin);
+  const where = env === "custom" ? `${o.origin} (custom)` : `GaCPro ${env}`;
+  return `gac: repo ${repo} \xB7 system ${o.systemId ?? "none"} \xB7 ${where}`;
+}
+function checkToken(raw, purposeLabel) {
+  const how = `Load it with: ${TOKEN_LOAD_LINE}`;
+  if (!raw) {
+    return { ok: false, error: new ConfigError("GACPRO_TOKEN is empty.", `Mint a "${purposeLabel}" token on the workspace's API tokens page. ${how}`, "load the token, then run this command again") };
+  }
+  const v = raw.trim();
+  if (COMMANDISH.test(v)) {
+    return { ok: false, error: new ConfigError("GACPRO_TOKEN holds something that looks like a command, not a token.", `Paste only the token (a ${purposeLabel} token from the API tokens page). ${how}`, "load the token again, then run this command again") };
+  }
+  if (!TOKEN_SHAPE.test(v)) {
+    return { ok: false, error: new ConfigError("GACPRO_TOKEN doesn't look like a GaCPro token.", `A token is one line of letters, digits, - and _. ${how}`, "load the token again, then run this command again") };
+  }
+  return { ok: true, token: v, line: `token loaded: ${v.length} chars` };
+}
+async function fetchTokenSelf(o) {
+  const f = o.fetch ?? globalThis.fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), o.timeoutMs ?? 5e3);
+  try {
+    const res3 = await f(`${o.baseUrl.replace(/\/+$/, "")}/api/ci/token/self`, { headers: { Authorization: `Bearer ${o.token}`, Accept: "application/json" }, signal: ctrl.signal });
+    if (!res3.ok) return { ok: false, status: res3.status };
+    const b = await res3.json();
+    if (b?.contract !== "gacpro-token-self@1") return { ok: false, status: res3.status };
+    return { ok: true, self: {
+      purpose: typeof b.purpose === "string" ? b.purpose : null,
+      scopes: Array.isArray(b.scopes) ? b.scopes.map(String) : [],
+      bound_system_id: typeof b.bound_system_id === "string" ? b.bound_system_id : null,
+      expires_at: typeof b.expires_at === "string" ? b.expires_at : null
+    } };
+  } catch {
+    return { ok: false, status: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function tokenLine(lengthLine, needed, r, systemId) {
+  if (!r.ok) {
+    return r.status === 404 ? `${lengthLine}; GaCPro doesn't recognise it (revoked, mistyped, or a GaCPro server older than this CLI). This command needs a "${needed}" token` : `${lengthLine}; its purpose wasn't checked (GaCPro didn't answer). This command needs a "${needed}" token`;
+  }
+  const s = r.self;
+  const parts = [lengthLine, s.purpose ?? "a custom set of scopes"];
+  if (s.bound_system_id) parts.push(`system ${s.bound_system_id}`);
+  if (s.expires_at) parts.push(`expires ${s.expires_at}`);
+  let line2 = parts.join(", ");
+  if (s.purpose && s.purpose !== needed && !(needed === "CI governance check" && s.purpose === "CI (GitHub OIDC)")) line2 += `. This command needs a "${needed}" token`;
+  if (systemId && s.bound_system_id && s.bound_system_id !== systemId) line2 += `. It is bound to ${s.bound_system_id}, not ${systemId}`;
+  return line2;
+}
+function nextLineFor(message) {
+  if (/GACPRO_TOKEN (is not set|is empty)/.test(message)) return `load the token: ${TOKEN_LOAD_LINE}`;
+  if (/no system id/i.test(message)) return "gac init  (or pass --system <id>)";
+  if (/could not reach|did not answer/.test(message)) return "check your network and GACPRO_BASE_URL, then run this again (gac doctor checks GaCPro is reachable)";
+  if (/5 MiB|too large/.test(message)) return "split the file and send each part";
+  if (/could not read /.test(message)) return "check the path (relative to this folder), then run this again";
+  if (/^Error: name the /.test(message)) return "run it again with the file name";
+  if (/not a GaCPro address|must be an origin|must use https/.test(message)) return "unset GACPRO_BASE_URL / --base-url, or set it to a GaCPro address";
+  if (/token|404|not_found/i.test(message)) return "check the token: its purpose, its system and that it is not revoked (gac doctor shows what is loaded)";
+  return "gac doctor  (checks the token, system, signer and GaCPro address)";
+}
+function withNext(print) {
+  return (s) => print(s.startsWith("Error:") && !s.includes("\nNext: ") ? `${s}
+Next: ${nextLineFor(s)}` : s);
+}
+function doctorLinesFor(checks) {
+  const bad = checks.filter((c) => SETUP_DOCTOR_CHECKS.includes(c.id) && c.status !== "pass" && c.status !== "skipped");
+  if (!bad.length) return [];
+  return ["gac doctor (offline) found:", ...bad.map((c) => `  \u2717 ${c.label}: ${c.detail}${c.fix ? `. ${c.fix}` : ""}`)];
+}
+function canPrompt(env = process.env, stdin = process.stdin, stdout = process.stdout) {
+  return !!stdin.isTTY && !!stdout.isTTY && !env.CI && !env.GITHUB_ACTIONS;
+}
+var TOKEN_LOAD_LINE, realFs, configIn, COMMANDISH, TOKEN_SHAPE, SETUP_DOCTOR_CHECKS;
+var init_setup = __esm({
+  "packages/gac-action/src/setup.ts"() {
+    "use strict";
+    init_customer_cli();
+    init_errors();
+    init_env();
+    init_origin();
+    TOKEN_LOAD_LINE = "read -rs GACPRO_TOKEN && export GACPRO_TOKEN    # paste the token, press Enter; nothing echoes";
+    realFs = {
+      exists: existsSync2,
+      read: (p) => readFileSync2(p, "utf8"),
+      children: (p) => {
+        try {
+          return readdirSync(p).filter((n) => !n.startsWith(".") && n !== "node_modules").filter((n) => {
+            try {
+              return statSync(join12(p, n)).isDirectory();
+            } catch {
+              return false;
+            }
+          });
+        } catch {
+          return [];
+        }
+      }
+    };
+    configIn = (dir, fs) => {
+      const p = join12(dir, GAC_DIR, "config.json");
+      if (fs.exists(p)) return p;
+      const old = gacFileForRead(dir, "config.json");
+      return old !== p && fs.exists(old) ? old : null;
+    };
+    COMMANDISH = /\s|["'`=$;|&<>]|^(export|read|set|npx|gac|npm|echo|curl)\b/i;
+    TOKEN_SHAPE = /^[A-Za-z0-9_-]{32,256}$/;
+    SETUP_DOCTOR_CHECKS = ["token", "system", "origin", "signer", "bricks"];
+  }
+});
+
 // packages/gac-action/src/enablers-client.ts
 var enablers_client_exports = {};
 __export(enablers_client_exports, {
   dependencyOrder: () => dependencyOrder,
   fetchEnablers: () => fetchEnablers,
   normalizeRepo: () => normalizeRepo,
-  plainLine: () => plainLine,
+  plainLine: () => plainLine2,
   reportEnablerPr: () => reportEnablerPr,
   sameRepo: () => sameRepo,
   toAgentEnabler: () => toAgentEnabler
 });
-function plainLine(v, max = 200) {
+function plainLine2(v, max = 200) {
   const s = typeof v === "string" ? v : "";
   const flat2 = s.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/[`<>|]/g, "'").replace(/\s+/g, " ").trim();
   const capped = flat2.length > max ? `${flat2.slice(0, max - 1)}\u2026` : flat2;
@@ -44274,25 +44882,25 @@ function toAgentEnabler(raw) {
   } : null;
   const command = typeof ins.command === "string" && (COMMAND.test(ins.command) && ins.command.endsWith(` enable ${r.code}`) || gap !== null && FULFILL_COMMAND.test(ins.command) && ins.command.endsWith(` fulfill ${gap.gap_key}`)) ? ins.command : null;
   const priv2 = r.privilege;
-  const privilege = priv2?.level === "beyond_read_only" ? { level: "beyond_read_only", reason: plainLine(priv2.reason, 300) || "needs more than read-only access" } : { level: "read_only" };
+  const privilege = priv2?.level === "beyond_read_only" ? { level: "beyond_read_only", reason: plainLine2(priv2.reason, 300) || "needs more than read-only access" } : { level: "read_only" };
   const entry2 = getEnablerCatalogEntry(r.code);
   return {
     code: r.code,
     subject_key: r.subject_key,
-    environment: typeof r.environment === "string" ? plainLine(r.environment, 40) : null,
+    environment: typeof r.environment === "string" ? plainLine2(r.environment, 40) : null,
     actor: r.actor,
     state,
-    title: plainLine(r.title, 120),
-    why: plainLine(r.why, 200),
+    title: plainLine2(r.title, 120),
+    why: plainLine2(r.why, 200),
     effort_min: typeof r.effort_min === "number" && Number.isFinite(r.effort_min) ? Math.max(0, Math.round(r.effort_min)) : 0,
     privilege,
     command,
     version_pinned: command !== null,
-    steps: (Array.isArray(ins.steps) ? ins.steps : []).slice(0, 12).map((s) => plainLine(s, 300)).filter(Boolean),
+    steps: (Array.isArray(ins.steps) ? ins.steps : []).slice(0, 12).map((s) => plainLine2(s, 300)).filter(Boolean),
     secret_names: (Array.isArray(ins.secret_names) ? ins.secret_names : []).filter((s) => typeof s === "string" && SECRET_NAME.test(s)),
     repos: (Array.isArray(r.repos) ? r.repos : []).map(repoLabel).filter((x) => !!x).slice(0, 50),
     prerequisites: [...entry2?.prerequisites ?? []],
-    blocked: state === "blocked" ? { cause: plainLine(r.reason, 200) || "Waiting on another step" } : null,
+    blocked: state === "blocked" ? { cause: plainLine2(r.reason, 200) || "Waiting on another step" } : null,
     objectives_unlocked: typeof r.objectives_unlocked === "number" ? r.objectives_unlocked : 0,
     rank: typeof r.rank === "number" ? r.rank : null,
     gap
@@ -44532,14 +45140,15 @@ function gitlabJob(o) {
     "# masked and protected: a protected variable is only given to pipelines on protected branches and tags.",
     "# The job runs only on protected refs (your default branch when it is protected), so a merge request",
     "# from an unprotected branch never runs with the token; the check then runs when the change lands.",
-    "# Reports only: the job fails when a policy is denied; it blocks merges only if your pipeline must succeed.",
+    "# Reports only (BL-284): a denied policy shows as a warning and the pipeline still passes. To fail the pipeline",
+    "# on a denial, set the CI/CD variable GACPRO_ENFORCE to true. Setup errors (no token, a runner error) always fail.",
     "gacpro-governance:",
     "  stage: test",
     "  image: node:22.22.2",
     "  rules:",
     '    - if: $CI_COMMIT_REF_PROTECTED == "true"',
     "  id_tokens:",
-    "    GACPRO_SIGNING_ID_TOKEN:",
+    "    GACPRO_SIGSTORE_ID_TOKEN:",
     "      aud: sigstore",
     "  variables:",
     `    GACPRO_SYSTEM_ID: ${yq(o.systemId)}`,
@@ -44549,13 +45158,26 @@ function gitlabJob(o) {
     `    GACPRO_SIGNER_ISSUER: ${yq(o.signer.issuer)}`,
     `    OPA_VERSION: ${yq(OPA_VERSION)}`,
     `    OPA_SHA256: ${yq(OPA_LINUX_AMD64_SHA256)}`,
+    "  allow_failure:",
+    `    exit_codes: [${GITLAB_CI_REPORT_ONLY_EXIT}]`,
     "  script:",
-    '    - test -n "$GACPRO_TOKEN" || { echo "Set the masked and protected CI/CD variable GACPRO_TOKEN"; exit 1; }',
+    '    - test -n "$GACPRO_TOKEN" || { echo "Set the masked and protected CI/CD variable GACPRO_TOKEN"; exit 2; }',
     `    - curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --output /usr/local/bin/opa "https://github.com/open-policy-agent/opa/releases/download/v\${OPA_VERSION}/opa_linux_amd64_static"`,
     '    - echo "${OPA_SHA256}  /usr/local/bin/opa" | sha256sum --check --strict -',
     "    - chmod +x /usr/local/bin/opa",
     ...o.cli.steps.map((l) => `    - ${yamlScalar(l)}`),
-    `    - ${o.cli.run('evaluate --system "$GACPRO_SYSTEM_ID" --base-url "$GACPRO_BASE_URL" --facts "$GACPRO_FACTS" --commit "$CI_COMMIT_SHA" --signer-identity "$GACPRO_SIGNER_IDENTITY" --signer-issuer "$GACPRO_SIGNER_ISSUER"')}`,
+    // BL-284: public Sigstore accepts gitlab.com identities only; a self-managed instance uploads unsigned.
+    "    - |",
+    '      if [ "$CI_SERVER_HOST" = "gitlab.com" ]; then export GACPRO_SIGNING_ID_TOKEN="$GACPRO_SIGSTORE_ID_TOKEN"; fi',
+    "      rc=0",
+    `      ${o.cli.run('evaluate --system "$GACPRO_SYSTEM_ID" --base-url "$GACPRO_BASE_URL" --facts "$GACPRO_FACTS" --commit "$CI_COMMIT_SHA" --signer-identity "$GACPRO_SIGNER_IDENTITY" --signer-issuer "$GACPRO_SIGNER_ISSUER"')} || rc=$?`,
+    `      enforce="$(printf '%s' "\${GACPRO_ENFORCE:-}" | tr '[:upper:]' '[:lower:]')"`,
+    `      if [ -n "$enforce" ] && [ "$enforce" != "true" ]; then echo "GACPRO_ENFORCE is '$GACPRO_ENFORCE', not true: reporting only."; fi`,
+    '      if [ "$rc" = 1 ] && [ "$enforce" != "true" ]; then',
+    '        echo "Some policies were denied (see above). Reporting only: set the CI/CD variable GACPRO_ENFORCE to true to fail the pipeline on a denial."',
+    `        exit ${GITLAB_CI_REPORT_ONLY_EXIT}`,
+    "      fi",
+    "      exit $rc",
     ""
   ].join("\n");
 }
@@ -45025,7 +45647,7 @@ var init_generators = __esm({
 import { execFile as execFile2 } from "node:child_process";
 import { readFile as readFile11 } from "node:fs/promises";
 import { createHash as createHash7 } from "node:crypto";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 function childEnv(env = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(env)) if (!isGacEnvName(k)) out[k] = v;
@@ -45171,7 +45793,7 @@ function hostOf(repo) {
   if (host === "gitlab.com" || host.startsWith("gitlab.")) return { kind: "gitlab", host };
   return { kind: "other", host };
 }
-async function readCheckout(run2, cwd) {
+async function readCheckout2(run2, cwd) {
   const top = await run2("git", ["rev-parse", "--show-toplevel"], { cwd });
   if (top.code !== 0) return { error: "Run this inside a git working tree (the repository the step is for)." };
   const root = top.stdout.trim();
@@ -45180,7 +45802,7 @@ async function readCheckout(run2, cwd) {
   if (!origin) return { error: "This checkout has no usable origin remote." };
   let systemId = null;
   try {
-    const cfg = JSON.parse(await readFile11(join12(root, ".gacpro", "config.json"), "utf8"));
+    const cfg = JSON.parse(await readFile11(join13(root, ".gacpro", "config.json"), "utf8"));
     if (typeof cfg.system_id === "string") systemId = cfg.system_id;
   } catch {
   }
@@ -45205,7 +45827,7 @@ async function applyEnabler(input2) {
   if (enabler.actor !== "repo_agent") return { status: "manual", reason: "This step is done in GaCPro or by running the collector, not in a repository." };
   if (enabler.state === "done") return { status: "refused", reason: "GaCPro already observed this step as done." };
   if (enabler.blocked) return { status: "refused", reason: `This step is blocked: ${enabler.blocked.cause}. Do that step first.` };
-  const co = await readCheckout(run2, input2.cwd);
+  const co = await readCheckout2(run2, input2.cwd);
   if ("error" in co) return { status: "refused", reason: co.error };
   const m = matchSubject(enabler, co, input2.repo);
   if ("error" in m) return { status: "refused", reason: m.error, other_repos: m.other };
@@ -45282,7 +45904,7 @@ ${input2.commitTrailer}`], root);
   const final = plan2;
   let codeowners = null;
   for (const p of [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS", ".gitlab/CODEOWNERS"]) {
-    codeowners = await readFile11(join12(root, p), "utf8").catch(() => null);
+    codeowners = await readFile11(join13(root, p), "utf8").catch(() => null);
     if (codeowners !== null) break;
   }
   const reviewers = codeownersFor(codeowners, written);
@@ -45320,7 +45942,7 @@ Review requested from CODEOWNERS: ${reviewers.join(", ")}` : "");
   return { status: "pr_opened", branch, base: base3, repo: origin, files, secrets_to_set: final.secrets, reviewers, pr_url: /(https:\/\/\S+)/.exec(pr.stdout)?.[1] ?? null, next_commands: [], other_repos: otherRepos, notes };
 }
 async function previewEnabler(o) {
-  const co = await readCheckout(o.run, o.cwd);
+  const co = await readCheckout2(o.run, o.cwd);
   const checkout = "error" in co ? null : co;
   const subjectSystem = o.enabler.subject_key.startsWith("system:") ? o.enabler.subject_key.slice(7) : null;
   return planAt(checkout?.root ?? null, {
@@ -45418,13 +46040,13 @@ async function fetchGapBrief(o) {
     sources: Array.isArray(sources) ? sources : null,
     gap: {
       gap_key: o.gapKey,
-      family: plainLine(gap.family, 40),
-      reason: plainLine(gap.reason, 64),
-      state: plainLine(gap.state, 20),
+      family: plainLine2(gap.family, 40),
+      reason: plainLine2(gap.reason, 64),
+      state: plainLine2(gap.state, 20),
       system_id: id(gap.system_id, /^[A-Za-z0-9][A-Za-z0-9_.-]{0,120}$/),
       control_id: id(gap.control_id, /^[A-Za-z0-9][A-Za-z0-9_.:\/-]{0,200}$/),
       component_id: id(gap.component_id, /^[A-Za-z0-9][A-Za-z0-9_.:\/-]{0,200}$/),
-      component_name: typeof gap.component_name === "string" ? plainLine(gap.component_name, 120) : null
+      component_name: typeof gap.component_name === "string" ? plainLine2(gap.component_name, 120) : null
     }
   };
 }
@@ -45460,7 +46082,7 @@ async function fetchControlExplain(o) {
   if (!b.control || b.control.control_id !== o.controlId) return { ok: false, status: res3.status, reason: "GaCPro sent an explanation that does not match the control" };
   return {
     ok: true,
-    control: { control_id: o.controlId, title: plainLine(b.control.title, 200), duty: typeof b.control.duty === "string" ? plainLine(b.control.duty, 80) : null },
+    control: { control_id: o.controlId, title: plainLine2(b.control.title, 200), duty: typeof b.control.duty === "string" ? plainLine2(b.control.duty, 80) : null },
     guide: b.guide ?? null,
     sources: Array.isArray(b.sources) ? b.sources : [],
     checks: b.checks ?? null
@@ -45493,7 +46115,7 @@ async function planFulfillAt(root, o) {
     controlId: o.gap.control_id,
     componentId: o.gap.component_id,
     componentName: o.gap.component_name,
-    briefSteps: (templated?.steps ?? o.brief.options[0]?.steps ?? []).map((s) => plainLine(s, 300)),
+    briefSteps: (templated?.steps ?? o.brief.options[0]?.steps ?? []).map((s) => plainLine2(s, 300)),
     baseUrl: o.baseUrl,
     production: o.production,
     existing,
@@ -45523,7 +46145,7 @@ async function fileIssue(o) {
   if (!tool) return { ok: false, reason: "This Git host has no supported issue CLI (gh for GitHub, glab for GitLab)." };
   if ((await o.run(tool, ["--version"], { cwd: o.checkout.root })).code !== 0) return { ok: false, reason: `${tool} is not installed.` };
   if ((await o.run(tool, ["auth", "status"], { cwd: o.checkout.root })).code !== 0) return { ok: false, reason: `${tool} is not signed in (${tool} auth login).` };
-  const title = q(plainLine(`GaCPro gap: ${o.brief.what}`, 110));
+  const title = q(plainLine2(`GaCPro gap: ${o.brief.what}`, 110));
   const body = `${fulfillmentBriefText(o.brief).map(q).join("\n")}
 
 <!-- gacpro:gap_key:${o.gap.gap_key} -->
@@ -45538,7 +46160,7 @@ async function fulfillGap(o) {
   const { gap, brief } = fetched;
   const production = isProductionBase(o.baseUrl);
   if (o.mode === "issue") {
-    const co2 = await readCheckout(o.run, o.cwd);
+    const co2 = await readCheckout2(o.run, o.cwd);
     if ("error" in co2) return { status: "refused", gap_key: o.gapKey, reason: co2.error };
     const filed = await fileIssue({ run: o.run, checkout: co2, gap, brief });
     if (!filed.ok) return { status: "refused", gap_key: o.gapKey, reason: filed.reason };
@@ -45546,11 +46168,11 @@ async function fulfillGap(o) {
     return { status: "issue_opened", gap_key: o.gapKey, issue_url: filed.url, reported: report2.reported ? "issue_filed" : "not_reported", report_note: report2.note };
   }
   if (o.mode === "preview") {
-    const co2 = await readCheckout(o.run, o.cwd);
+    const co2 = await readCheckout2(o.run, o.cwd);
     const plan2 = await planFulfillAt("error" in co2 ? null : co2.root, { gap, brief, baseUrl: o.baseUrl, production, now: o.now });
     return { status: "planned", gap_key: o.gapKey, plan: plan2 };
   }
-  const co = await readCheckout(o.run, o.cwd);
+  const co = await readCheckout2(o.run, o.cwd);
   if ("error" in co) return { status: "refused", gap_key: o.gapKey, reason: co.error };
   if (gap.system_id && co.systemId && co.systemId !== gap.system_id) {
     return { status: "refused", gap_key: o.gapKey, reason: `This checkout is bound to system ${co.systemId}, not ${gap.system_id}. Run this in that system's repository.` };
@@ -46686,6 +47308,7 @@ __export(bricks_exports, {
   brickPr: () => brickPr,
   chooseVersion: () => chooseVersion,
   formatResult: () => formatResult,
+  isAssistantOnly: () => isAssistantOnly,
   lockfileInstallations: () => lockfileInstallations,
   parseLockfile: () => parseLockfile,
   readLockfileAt: () => readLockfileAt,
@@ -46880,12 +47503,13 @@ async function readLock(root) {
 async function addBrick(o) {
   if (!BRICK_ID2.test(o.id)) return { status: "refused", reason: `${o.id} is not a brick id.` };
   if (o.version && !SEMVER3.test(o.version)) return { status: "refused", reason: `${o.version} is not a version.` };
-  const co = await readCheckout(o.deps.run, o.cwd);
+  const co = await readCheckout2(o.deps.run, o.cwd);
   if ("error" in co) return { status: "refused", reason: co.error };
   try {
     const cat = await verifyBrickCatalog(await getCatalog(o.baseUrl, o.token, o.deps.fetch), o.policy, { verify: o.deps.verify });
     const brick = cat.doc.bricks.find((b) => b.id === o.id);
     if (!brick) return { status: "refused", reason: `The catalog has no brick ${o.id}.` };
+    if (isAssistantOnly(brick)) return { status: "refused", reason: `${o.id} is run by an assistant, not installed: ask your assistant to read its brief through gac mcp (explain_gap).` };
     const lockText = await readLock(co.root);
     const pinned = parseLockfile(lockText).bricks[o.id];
     if (pinned) return { status: "refused", reason: `${o.id}@${pinned.version} is already installed; use gac brick upgrade.` };
@@ -46907,7 +47531,7 @@ async function addBrick(o) {
   }
 }
 async function upgradeBricks(o) {
-  const co = await readCheckout(o.deps.run, o.cwd);
+  const co = await readCheckout2(o.deps.run, o.cwd);
   if ("error" in co) return [{ id: o.only ?? "*", result: { status: "refused", reason: co.error } }];
   const out = [];
   try {
@@ -46977,52 +47601,60 @@ async function runBrickCli(argv, deps = {}) {
     console.error(USAGE);
     return 2;
   }
-  const token2 = envVar("TOKEN", env);
-  if (!token2) {
-    console.error('Error: GACPRO_TOKEN is not set. Mint a "Coding agent setup" token in GaCPro (it carries bricks:read).');
+  const tok = checkToken(envVar("TOKEN", env), "Coding agent setup");
+  if (!tok.ok) {
+    console.error(formatError(tok.error, false).message);
     return 2;
   }
-  let cfg = {};
-  try {
-    cfg = JSON.parse(await readFile13(gacFileForRead(cwd, "config.json"), "utf8"));
-  } catch {
-    cfg = {};
+  const token2 = tok.token;
+  const co = findCheckout(cwd);
+  if (co.note) console.error(co.note);
+  if (verb !== "list" && !co.root) {
+    console.error(formatError(notSetUpError(co), false).message);
+    return 2;
   }
-  const origin = resolveOrigin({ flag: opts["base-url"], env, repoConfigBaseUrl: cfg.base_url });
+  const origin = resolveOrigin({ flag: opts["base-url"], env, repoConfigBaseUrl: co.config?.base_url });
   if (!origin.ok) {
-    console.error(`Error: ${origin.reason}.`);
+    console.error(`Error: ${origin.reason}.
+Next: unset GACPRO_BASE_URL / --base-url, or set it to a GaCPro address`);
     return 2;
   }
   for (const w of origin.warnings) console.error(w);
-  let policy;
-  try {
-    policy = signerPolicy({ identity: opts["signer-identity"], issuer: opts["signer-issuer"] });
-  } catch (e) {
-    console.error(`Error: ${e.message}`);
+  const signer = signerForOrigin(origin.origin, { identity: opts["signer-identity"], issuer: opts["signer-issuer"] });
+  if ("error" in signer) {
+    console.error(`Error: ${signer.error}
+Next: ${DEFAULT_NEXT}`);
     return 2;
   }
+  if (signer.warning) console.error(signer.warning);
+  const policy = { identity: signer.identity, issuer: signer.issuer };
+  const systemId = typeof co.config?.system_id === "string" ? co.config.system_id : null;
+  console.error(bannerLine({ co, systemId, origin: origin.origin }));
+  console.error(tokenLine(tok.line, "Coding agent setup", await fetchTokenSelf({ baseUrl: origin.origin, token: token2, fetch: deps.fetch ?? globalThis.fetch }), null));
+  const repoCwd = co.root ?? cwd;
   const d = { fetch: deps.fetch ?? globalThis.fetch, run: deps.run ?? defaultRunner(env), verify: deps.verify };
   if (verb === "list") {
     try {
       const cat = await verifyBrickCatalog(await getCatalog(origin.origin, token2, d.fetch), policy, { verify: d.verify });
-      const lock = parseLockfile(await readLock(cwd).catch(() => null));
-      const rows = cat.doc.bricks.map((b) => ({ id: b.id, label: b.label, control_id: b.control_id, versions: b.versions.map((v) => `${v.version}${v.status === "revoked" ? " (revoked)" : ""}`), pinned: lock.bricks[b.id]?.version ?? null }));
-      console.log(json3 ? JSON.stringify(rows, null, 2) : rows.map((r) => `${r.id}  ${r.label}  control ${r.control_id}  versions ${r.versions.join(", ")}${r.pinned ? `  pinned ${r.pinned}` : ""}`).join("\n"));
+      const lock = parseLockfile(await readLock(repoCwd).catch(() => null));
+      const rows = cat.doc.bricks.map((b) => ({ id: b.id, label: b.label, control_id: b.control_id, control_ids: [.../* @__PURE__ */ new Set([b.control_id, ...b.control_ids ?? []])], runs: isAssistantOnly(b) ? "assistant" : b.agent_class === "both" ? "coding agent or assistant" : "coding agent", versions: b.versions.map((v) => `${v.version}${v.status === "revoked" ? " (revoked)" : ""}`), pinned: lock.bricks[b.id]?.version ?? null }));
+      console.log(json3 ? JSON.stringify(rows, null, 2) : rows.map((r) => `${r.id}  ${r.label}  control${r.control_ids.length > 1 ? "s" : ""} ${r.control_ids.join(", ")}  run by ${r.runs}  versions ${r.versions.join(", ")}${r.pinned ? `  pinned ${r.pinned}` : ""}`).join("\n"));
       return 0;
     } catch (e) {
       if (e instanceof BrickError) {
-        console.error(`Error: ${e.message}`);
+        console.error(`Error: ${e.message}
+Next: ${DEFAULT_NEXT}`);
         return 1;
       }
       throw e;
     }
   }
   if (verb === "add") {
-    const r = await addBrick({ id: positional[0], version: opts.version, cwd, baseUrl: origin.origin, token: token2, policy, deps: d });
+    const r = await addBrick({ id: positional[0], version: opts.version, cwd: repoCwd, baseUrl: origin.origin, token: token2, policy, deps: d });
     console.log(json3 ? JSON.stringify(r, null, 2) : formatResult(positional[0], r));
     return r.status === "pr_opened" || r.status === "branch_ready" ? 0 : 1;
   }
-  const results = await upgradeBricks({ only: positional[0], cwd, baseUrl: origin.origin, token: token2, policy, deps: d });
+  const results = await upgradeBricks({ only: positional[0], cwd: repoCwd, baseUrl: origin.origin, token: token2, policy, deps: d });
   console.log(json3 ? JSON.stringify(results, null, 2) : results.map((x) => formatResult(x.id, x.result)).join("\n"));
   return results.every((x) => x.result.status === "pr_opened" || x.result.status === "branch_ready" || x.result.status === "current") ? 0 : 1;
 }
@@ -47033,7 +47665,7 @@ function formatResult(id, r) {
   ${r.next_commands.join("\n  ")}`;
   return `${id}: ${r.status}: ${"reason" in r ? r.reason : ""}`;
 }
-var import_sigstore2, BRICK_CATALOG_PREDICATE, BRICKS_DIR, LOCKFILE, BRICK_ID2, SEMVER3, BrickError, sha2562, vkey, newer, brickBranch, USAGE;
+var import_sigstore2, BRICK_CATALOG_PREDICATE, BRICKS_DIR, LOCKFILE, BRICK_ID2, SEMVER3, isAssistantOnly, BrickError, sha2562, vkey, newer, brickBranch, USAGE;
 var init_bricks = __esm({
   "packages/gac-action/src/bricks.ts"() {
     "use strict";
@@ -47042,12 +47674,15 @@ var init_bricks = __esm({
     init_apply_enabler();
     init_env();
     init_origin();
+    init_setup();
+    init_errors();
     init_zip_read();
     BRICK_CATALOG_PREDICATE = "https://gacpro.io/attestations/brick-catalog/v1";
     BRICKS_DIR = ".gacpro/bricks";
     LOCKFILE = ".gacpro/bricks.lock";
     BRICK_ID2 = /^[a-z][a-z0-9-]{0,63}$/;
     SEMVER3 = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})(-[0-9A-Za-z.-]{1,32})?$/;
+    isAssistantOnly = (b) => b.agent_class === "assistant";
     BrickError = class extends Error {
       constructor(message) {
         super(message);
@@ -47082,7 +47717,7 @@ __export(doctor_exports, {
 import { execFile as execFile3 } from "node:child_process";
 import { createHash as createHash9 } from "node:crypto";
 import { readFile as readFile14 } from "node:fs/promises";
-import { isAbsolute as isAbsolute3, join as join13 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join14 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { promisify as promisify2 } from "node:util";
 function compareSemver(a, b) {
@@ -47225,7 +47860,7 @@ async function runDoctor(opts, deps) {
   else if (configProblem && configProblem !== "missing") add({ id: "system", label: "System", status: "fail", detail: `.gacpro/config.json is ${configProblem}`, fix: "Run gac init to rewrite .gacpro/config.json" });
   else add({ id: "system", label: "System", status: "fail", detail: "no system id (.gacpro/config.json or GACPRO_SYSTEM_ID)", fix: "Run gac init in this repository" });
   const factsRel = opts.facts || envVar("FACTS", deps.env) || defaultFactsPath(opts.workDir);
-  const factsPath = isAbsolute3(factsRel) ? factsRel : join13(opts.workDir, factsRel);
+  const factsPath = isAbsolute3(factsRel) ? factsRel : join14(opts.workDir, factsRel);
   try {
     const f = JSON.parse(await readFile14(factsPath, "utf8"));
     if (f && typeof f === "object" && !Array.isArray(f)) add({ id: "facts", label: "Facts file", status: "pass", detail: factsRel });
@@ -47384,6 +48019,12 @@ var init_doctor = __esm({
 });
 
 // packages/gac-action/src/exports-client.ts
+var exports_client_exports = {};
+__export(exports_client_exports, {
+  fetchDuties: () => fetchDuties,
+  fetchFacts: () => fetchFacts,
+  fetchIncidents: () => fetchIncidents
+});
 async function getJson2(o) {
   const f = o.fetch ?? globalThis.fetch;
   const ctrl = new AbortController();
@@ -69744,13 +70385,14 @@ function programsWhere(pred, opts = {}) {
 function legalDeterminationsProgram() {
   return programsWhere((m) => m.features.legalDeterminations)[0]?.key ?? null;
 }
-var NOT_FOR_THIS_PROGRAM, noProgramColumns, minRetention90, noSuffix, SOC2_OPTIONAL_CATEGORIES, Soc2ProfileOptions, soc2, fedrampCr26, aiRegulatory, IsoProfileOptions, iso42001, CmmcProfileOptions, cmmc, GOVRAMP_TIERS, GovrampProfileOptions, govramp, REGISTRY2, PROGRAM_MANIFESTS, registryErrors, BY_KEY5;
+var NOT_FOR_THIS_PROGRAM, noProgramColumns, minRetention90, noSuffix, SOC2_OPTIONAL_CATEGORIES, Soc2ProfileOptions, soc2, fedrampCr26, aiRegulatory, IsoProfileOptions, iso42001, CmmcProfileOptions, cmmc, GOVRAMP_TIERS, GovrampProfileOptions, govramp, NIST_AI_RMF_PROFILES, NistAiRmfProfileOptions, nistAiRmf, REGISTRY2, PROGRAM_MANIFESTS, registryErrors, BY_KEY5;
 var init_manifests2 = __esm({
   "packages/core/dist/programs/manifests.js"() {
     "use strict";
     init_zod();
     init_manifest2();
     init_requirement_source();
+    init_framework_ids();
     init_fedramp_options();
     NOT_FOR_THIS_PROGRAM = "class, path and report_type do not apply to this program.";
     noProgramColumns = {
@@ -69769,10 +70411,12 @@ var init_manifests2 = __esm({
       key: "soc2",
       manifestVersion: 1,
       lifecycle: "active",
+      visibility: "flagged",
       label: "SOC 2",
       shortLabel: "SOC 2",
       order: 0,
       frameworkId: "soc2",
+      relatedFrameworkIds: ["soc2-ai"],
       profile: {
         columns: {
           report_type: { rule: "required", values: ["type1", "type2"], message: "SOC 2 profiles need report_type type1 or type2." },
@@ -69855,10 +70499,12 @@ var init_manifests2 = __esm({
       key: "fedramp-cr26",
       manifestVersion: 1,
       lifecycle: "active",
+      visibility: "flagged",
       label: "FedRAMP 20x",
       shortLabel: "FedRAMP",
       order: 1,
       frameworkId: "fedramp-cr26",
+      relatedFrameworkIds: ["fedramp-rev5", "fedramp-20x-pilot", "fedramp-ai-overlay"],
       profile: {
         columns: {
           certification_class: {
@@ -69940,6 +70586,7 @@ var init_manifests2 = __esm({
       key: "ai-regulatory",
       manifestVersion: 1,
       lifecycle: "active",
+      visibility: "default",
       label: "AI Regulatory",
       shortLabel: "AI Regulatory",
       order: 2,
@@ -69982,6 +70629,7 @@ var init_manifests2 = __esm({
       key: "iso-42001",
       manifestVersion: 1,
       lifecycle: "active",
+      visibility: "default",
       label: "ISO 42001",
       shortLabel: "ISO 42001",
       order: 3,
@@ -70043,11 +70691,13 @@ var init_manifests2 = __esm({
       key: "cmmc",
       manifestVersion: 1,
       lifecycle: "planned",
+      visibility: "flagged",
       label: "CMMC",
       shortLabel: "CMMC",
       order: 4,
       // Level 1 reuses the 17 mapped Level 2 requirement rows (D-102-4).
       frameworkId: "cmmc-l2",
+      relatedFrameworkIds: ["cmmc-l1", "cmmc-l3"],
       profile: { columns: noProgramColumns, options: CmmcProfileOptions, minRetentionDays: minRetention90 },
       period: { model: "assessment_window", maxMonths: 12 },
       stage: { model: "periods", countsInForceObligations: false },
@@ -70103,6 +70753,7 @@ var init_manifests2 = __esm({
       key: "govramp",
       manifestVersion: 1,
       lifecycle: "active",
+      visibility: "flagged",
       label: "GovRAMP",
       shortLabel: "GovRAMP",
       order: 5,
@@ -70175,13 +70826,55 @@ var init_manifests2 = __esm({
       nav: { titleSuffix: noSuffix, showWhenAbsent: false },
       vocabulary: { remediationItemNoun: { one: "POA&M item", many: "POA&M items" }, assessmentStage: "Assessment" }
     };
+    NIST_AI_RMF_PROFILES = ["generative_ai"];
+    NistAiRmfProfileOptions = external_exports.object({
+      profiles: external_exports.array(external_exports.enum(NIST_AI_RMF_PROFILES, { error: "The only optional NIST AI RMF profile is generative_ai (NIST AI 600-1)." })).max(NIST_AI_RMF_PROFILES.length).refine((a) => new Set(a).size === a.length, { message: "List each profile once." }).optional()
+    }).strict();
+    nistAiRmf = {
+      key: "nist-ai-rmf",
+      manifestVersion: 1,
+      lifecycle: "active",
+      // BL-206: AI work, always shown.
+      visibility: "default",
+      label: "NIST AI RMF",
+      shortLabel: "NIST AI RMF",
+      order: 6,
+      frameworkId: "nist-ai-rmf",
+      profile: { columns: noProgramColumns, options: NistAiRmfProfileOptions, minRetentionDays: minRetention90 },
+      period: { model: "assessment_window", maxMonths: 12 },
+      stage: { model: "periods", countsInForceObligations: false },
+      readiness: {
+        engine: "objective",
+        objectiveMode: "objectives",
+        scheduledEvaluation: true,
+        // D-106-18: the evaluator proposes `self` results; a person reviews each one
+        // ADR-0142 §4: AI 600-1 objectives only when the Generative AI profile is chosen.
+        applicability: { option: "profiles", always: ["core"], objectiveKey: "requires_profile" }
+      },
+      // ADR-0100 §1: the systems in scope are assessed through the CIs they link.
+      resourceScope: "linked_configuration_items",
+      scoring: { engine: "none" },
+      deadlines: { vulnerability: "ops_sla" },
+      coverage: { documentKinds: [], subserviceOrgs: false, federalDataGaps: false },
+      operate: { queue: true, contributors: ["findings", "acceptances"] },
+      acceptanceSources: ["risk_register"],
+      defaultForUntaggedWeakness: false,
+      packages: { kinds: [], rulesGated: false },
+      features: { significantChangeNotices: false, cds: false, legalDeterminations: false, derivedSweep: false, poam: false, customerRequirements: false },
+      assessorTypes: [],
+      onboarding: { hint: "Voluntary AI risk framework", addProgramLabel: "Add NIST AI RMF program", addProgramDefaults: {} },
+      shell: { notApplicable: {}, titles: { audit: "Self-assessment" }, loopLabel: null, defaultTab: "stage", operateGate: false, panels: { prepare: "rmf-prepare" } },
+      nav: { titleSuffix: noSuffix, showWhenAbsent: false },
+      vocabulary: { remediationItemNoun: { one: "Finding", many: "Findings" }, assessmentStage: "Self-assessment" }
+    };
     REGISTRY2 = {
       soc2,
       "fedramp-cr26": fedrampCr26,
       "ai-regulatory": aiRegulatory,
       "iso-42001": iso42001,
       cmmc,
-      govramp
+      govramp,
+      "nist-ai-rmf": nistAiRmf
     };
     PROGRAM_MANIFESTS = Object.freeze(Object.values(REGISTRY2).sort((a, b) => a.order - b.order));
     registryErrors = [
@@ -73028,9 +73721,11 @@ var init_determination_service = __esm({
 });
 
 // packages/core/dist/utils/class-applicability.js
+var GUIDANCE_ONLY_FRAMEWORKS;
 var init_class_applicability = __esm({
   "packages/core/dist/utils/class-applicability.js"() {
     "use strict";
+    GUIDANCE_ONLY_FRAMEWORKS = Object.freeze(["nist-ai-rmf", "nist-ai-600-1"]);
   }
 });
 
@@ -73606,6 +74301,13 @@ var init_brick_catalog_schema = __esm({
       label: external_exports.string().trim().min(1).max(120),
       /** The register control the brick satisfies (ADR-0140: one control per gacpro brick). */
       control_id: external_exports.string().min(1).max(64),
+      /**
+       * V124-1-2 (ADR-0141, additive): every control the brick serves (its primary `control_id` may repeat here). Absent:
+       * `control_id` only. Copied into the published catalog as given.
+       */
+      control_ids: external_exports.array(external_exports.string().min(1).max(64)).min(1).max(20).optional(),
+      /** V124-1-2 (ADR-0141 / spec 26.3, additive): who runs the kit. Absent: `coding`, as before. */
+      agent_class: external_exports.enum(["coding", "assistant", "both"]).optional(),
       plan: PLAN,
       versions: external_exports.array(BrickVersion).min(1).max(50)
     }).strict();
@@ -74062,10 +74764,128 @@ var init_system_service = __esm({
 });
 
 // packages/core/dist/utils/jurisdiction-codes.js
-var US_STATE_TO_CODE;
+var GROUP_TO_CODE, COUNTRY_TO_CODE, US_STATE_TO_CODE;
 var init_jurisdiction_codes = __esm({
   "packages/core/dist/utils/jurisdiction-codes.js"() {
     "use strict";
+    GROUP_TO_CODE = {
+      "European Union": "EU",
+      "Council of Europe": "INTL-COE",
+      "African Union": "INTL-AU",
+      "ASEAN": "INTL-ASEAN",
+      "ASEAN-5": "INTL-ASEAN",
+      "Latin American Integration Association": "INTL-LAIA",
+      "G7": "INTL-G7",
+      "G20": "INTL-G20",
+      "G8": "INTL-G8",
+      "OECD members": "INTL-OECD",
+      "UN members": "INTL-UN"
+    };
+    COUNTRY_TO_CODE = {
+      "United States of America": "US",
+      "China": "CN",
+      "United Kingdom": "GB",
+      "Republic of Korea": "KR",
+      "Brazil": "BR",
+      "Australia": "AU",
+      "Germany": "DE",
+      "Canada": "CA",
+      "Argentina": "AR",
+      "Peru": "PE",
+      "Japan": "JP",
+      "Italy": "IT",
+      "France": "FR",
+      "India": "IN",
+      "Singapore": "SG",
+      "Philippines": "PH",
+      "Vietnam": "VN",
+      "Netherlands": "NL",
+      "Chinese Taipei": "TW",
+      "Spain": "ES",
+      "Thailand": "TH",
+      "Morocco": "MA",
+      "South Africa": "ZA",
+      "Denmark": "DK",
+      "Mexico": "MX",
+      "Chile": "CL",
+      "Saudi Arabia": "SA",
+      "Russia": "RU",
+      "Poland": "PL",
+      "Hong Kong": "HK",
+      "Indonesia": "ID",
+      "Colombia": "CO",
+      "Israel": "IL",
+      "Ireland": "IE",
+      "Nigeria": "NG",
+      "New Zealand": "NZ",
+      "Norway": "NO",
+      "Turkey": "TR",
+      "Turkiye": "TR",
+      "T\xFCrkiye": "TR",
+      "Sweden": "SE",
+      "Switzerland": "CH",
+      "Belgium": "BE",
+      "Austria": "AT",
+      "Portugal": "PT",
+      "Finland": "FI",
+      "Czech Republic": "CZ",
+      "Czechia": "CZ",
+      "Romania": "RO",
+      "Hungary": "HU",
+      "Greece": "GR",
+      "Egypt": "EG",
+      "Kenya": "KE",
+      "Malaysia": "MY",
+      "Pakistan": "PK",
+      "Bangladesh": "BD",
+      "Uruguay": "UY",
+      "Costa Rica": "CR",
+      "Ecuador": "EC",
+      "Panama": "PA",
+      "Paraguay": "PY",
+      "Bolivia": "BO",
+      "Dominican Republic": "DO",
+      "Guatemala": "GT",
+      "Honduras": "HN",
+      "El Salvador": "SV",
+      "Jamaica": "JM",
+      "Trinidad and Tobago": "TT",
+      "Ukraine": "UA",
+      "Serbia": "RS",
+      "Croatia": "HR",
+      "Bulgaria": "BG",
+      "Slovakia": "SK",
+      "Slovenia": "SI",
+      "Estonia": "EE",
+      "Latvia": "LV",
+      "Lithuania": "LT",
+      "Luxembourg": "LU",
+      "Malta": "MT",
+      "Cyprus": "CY",
+      "Iceland": "IS",
+      "United Arab Emirates": "AE",
+      "Qatar": "QA",
+      "Kuwait": "KW",
+      "Bahrain": "BH",
+      "Oman": "OM",
+      "Jordan": "JO",
+      "Lebanon": "LB",
+      "Tunisia": "TN",
+      "Algeria": "DZ",
+      "Ethiopia": "ET",
+      "Ghana": "GH",
+      "Rwanda": "RW",
+      "Tanzania": "TZ",
+      "Senegal": "SN",
+      "Cambodia": "KH",
+      "Myanmar": "MM",
+      "Laos": "LA",
+      "Sri Lanka": "LK",
+      "Nepal": "NP",
+      "Uzbekistan": "UZ",
+      "Andorra": "AD",
+      "Afghanistan": "AF"
+    };
     US_STATE_TO_CODE = {
       Alabama: "US-AL",
       Alaska: "US-AK",
@@ -74191,7 +75011,16 @@ var init_jurisdiction_applicability_service = __esm({
       // ai_profile serves_minors_or_vulnerable / makes_ai_claims). System only; absent = not answered. No rule keys on them yet.
       "serves_minors",
       "mental_health_support",
-      "makes_ai_claims"
+      "makes_ai_claims",
+      // BL-65 (ADR-0024 BL-65 amendment, owner approved G1–G6 2026-12-08 via Cord): EU AI Act facts. System only: the
+      // system assesses risk for, or prices, life or health insurance for individual people (Annex III 5(c)); the provider
+      // has documented under Art. 6(3) that its Annex III system is not high-risk. Profile defaults (migration 1560),
+      // system override: the organisation is established outside the EU (Art. 22 / Art. 54); it is a private entity
+      // providing public services (Art. 27(1)).
+      "life_health_insurance_pricing",
+      "high_risk_exemption_claimed",
+      "established_outside_eu",
+      "public_service_provider"
     ];
     RULE_FACT_BOOLEANS = [
       "frontier_model_developer",
@@ -74215,7 +75044,12 @@ var init_jurisdiction_applicability_service = __esm({
       // BL-198
       "serves_minors",
       "mental_health_support",
-      "makes_ai_claims"
+      "makes_ai_claims",
+      // BL-65
+      "life_health_insurance_pricing",
+      "high_risk_exemption_claimed",
+      "established_outside_eu",
+      "public_service_provider"
     ];
     RULE_FACT_BANDS = {
       frontier_developer_revenue: ["under_500m", "500m_plus"],
@@ -74271,6 +75105,9 @@ var init_jurisdiction_applicability_service = __esm({
       // BL-195 (owner approved 2026-12-03 via Cord): + open_conversation_public (a general chat service open to the public,
       // not one used only for customer service or one narrow topic: the "conversational AI service" of ID S 1297, Idaho
       // Code 48-2102(2)). System only; gives converses_with_people.
+      // BL-92 (owner-approved 2026-12-12, ENG-70): + assistive_technology (a GenAI system designed to primarily
+      // function as assistive technology, Cal. Bus. & Prof. Code 22757.1(b), 22757.5(b): CA SB 942 does not apply to it
+      // before 2029-01-01). System only; gives generates_content.
       generative_ai_use: [
         "generates_content",
         "public_genai_developer",
@@ -74280,7 +75117,8 @@ var init_jurisdiction_applicability_service = __esm({
         "alters_property_media",
         "ai_voice_robocalls",
         "hosts_genai_models",
-        "open_conversation_public"
+        "open_conversation_public",
+        "assistive_technology"
       ],
       public_body_type: ["state_agency", "law_enforcement_agency", "public_school"],
       high_risk_interaction: ["sensitive_data", "personal_advice"],
@@ -74310,7 +75148,16 @@ var init_jurisdiction_applicability_service = __esm({
       // sold under product-safety law. machinery (Reg. 2023/1230); medical_device incl. in-vitro diagnostics (MDR / IVDR);
       // vehicle: cars, trucks, motorcycles, tractors (Regs 2018/858, 168/2013, 167/2013); toy. [] = None of these. System
       // only. machinery and vehicle can both apply (machinery mounted on a vehicle stays machinery).
-      product_safety_kind: ["machinery", "medical_device", "vehicle", "toy"]
+      product_safety_kind: ["machinery", "medical_device", "vehicle", "toy"],
+      // BL-65 (ADR-0024 BL-65 amendment, owner approved G1–G6 2026-12-08 via Cord). System only; [] = None of these.
+      // public_process_use: AI Act Annex III 7 (migration, asylum, border control, by or for a public authority), 8(a)
+      // (administration of justice, incl. ADR), 8(b) (influencing an election or referendum or voting behaviour; not
+      // back-office campaign tools). Derives nothing (not content_uses ∋ political_communications, nor the reverse).
+      // biometric_inference, asked (and read) only when data_classes ∋ biometric: emotion recognition (Art. 3(39); Annex
+      // III 1(c); Art. 50(3)), biometric categorisation (Art. 3(40), not ancillary use; Art. 50(3)), and categorisation by
+      // sensitive or protected traits (Annex III 1(b), G2).
+      public_process_use: ["migration_border_control", "administration_of_justice", "election_influence"],
+      biometric_inference: ["emotion_recognition", "biometric_categorisation", "sensitive_attribute_categorisation"]
     };
     SCALAR_FIELDS = [
       "gpai_role",
@@ -74336,10 +75183,15 @@ var init_jurisdiction_applicability_service = __esm({
       "consumer_data_volume",
       "household_device_volume",
       // BL-92: profile default, system override; read only under annual_revenue = ca_threshold_plus.
-      "large_revenue_band"
+      "large_revenue_band",
+      // BL-65: the general-purpose model a provider places on the market (systemic_risk / open_source_public / standard).
+      // System only; asked, and read, only when gpai_role = provider (RULE_FACT_PARENTS). A systemic-risk model released
+      // open source answers systemic_risk (Art. 53(2) and 54(6) exempt only non-systemic models). Absent = not answered.
+      "gpai_model_status"
     ];
     SCALAR_FIELD_VALUES = {
       gpai_role: ["none", "provider", "deployer"],
+      gpai_model_status: ["systemic_risk", "open_source_public", "standard"],
       deployer_type: ["federal_agency", "government_contractor", "other"],
       ...RULE_FACT_BANDS
     };
@@ -74381,7 +75233,10 @@ var init_jurisdiction_applicability_service = __esm({
       "fdbr_prong",
       "capture_devices",
       // V118-5-15: the product-safety regime the system's product falls under.
-      "product_safety_kind"
+      "product_safety_kind",
+      // BL-65: public processes (Annex III 7 / 8) and what it infers from biometric data (Art. 50(3), Annex III 1).
+      "public_process_use",
+      "biometric_inference"
     ];
     ARRAY_FIELD_VALUES = { ...RULE_FACT_LISTS };
     VOCABULARY = [
@@ -74483,7 +75338,10 @@ var init_scope_model = __esm({
       fdbr_prong: { list: RULE_FACT_LISTS.fdbr_prong },
       capture_devices: { list: RULE_FACT_LISTS.capture_devices },
       data_broker: "bool",
-      provides_ai_audits: "bool"
+      provides_ai_audits: "bool",
+      // BL-65 (migration 1560)
+      established_outside_eu: "bool",
+      public_service_provider: "bool"
     };
     PROFILE_RULE_FACT_KEYS = Object.keys(PROFILE_RULE_FACTS);
     DECISION_FLAGS = { employment: "employment_decision", credit: "credit_decision", healthcare: "healthcare_decision" };
@@ -74515,7 +75373,9 @@ var init_scope_model = __esm({
       fdbr_prong: ["fdbr_prong"],
       capture_devices: ["capture_devices"],
       data_broker: ["data_broker"],
-      provides_ai_audits: ["provides_ai_audits"]
+      provides_ai_audits: ["provides_ai_audits"],
+      established_outside_eu: ["established_outside_eu"],
+      public_service_provider: ["public_service_provider"]
     };
     FINAL_SAY = {
       informs: { autonomy_level: "informational", decision_role: "informs", human_oversight_mode: "none" },
@@ -74562,7 +75422,14 @@ var init_scope_model = __esm({
       // ai_profile serves_minors_or_vulnerable / makes_ai_claims). System only; absent = not answered. No rule keys on them yet.
       serves_minors: ["serves_minors"],
       mental_health_support: ["mental_health_support"],
-      makes_ai_claims: ["makes_ai_claims"]
+      makes_ai_claims: ["makes_ai_claims"],
+      // BL-65 (ADR-0024 BL-65 amendment, "Asked on: system"): EU AI Act system facts. biometric_inference follows
+      // data_classes ∋ biometric and gpai_model_status follows gpai_role = provider (RULE_FACT_PARENTS).
+      public_process_use: ["public_process_use"],
+      biometric_inference: ["biometric_inference"],
+      gpai_model_status: ["gpai_model_status"],
+      life_health_insurance_pricing: ["life_health_insurance_pricing"],
+      high_risk_exemption_claimed: ["high_risk_exemption_claimed"]
     };
   }
 });
@@ -76341,6 +77208,19 @@ var init_content_batch_order = __esm({
           // V116-5: each pack control's spec 1.1.0 (approved on its own), then its guide where v11.6 writes one.
           ...PACK_GUIDED.map(([id, m]) => packEntry(id, m, true)),
           ...PACK_CHECKS.map((id) => packEntry(id, "995", false))
+        ]
+      },
+      {
+        stage: 18,
+        key: "nist-ai-rmf",
+        label: "NIST AI RMF (BL-37)",
+        entries: [
+          // ADR-0142: requirements + Playbook guidance (1584) and the outcome objectives (1585) share one batch;
+          // the queue defers an objective until its requirement applies. The AI 600-1 layer follows, then the maps.
+          { key: "nist-ai-rmf", label: "NIST AI RMF requirements, guidance and outcome objectives", migration: "1584, 1585", match: { kind: "batch", batch_id: "nist-ai-rmf@1.0" }, after: [] },
+          { key: "nist-ai-rmf-generative-ai", label: "NIST AI RMF generative-AI objectives (AI 600-1)", migration: "1585", match: { kind: "batch", batch_id: "nist-ai-rmf@1.0:generative-ai" }, after: ["nist-ai-rmf"] },
+          { key: "nist-ai-rmf-test-maps", label: "NIST AI RMF test maps", migration: "1586", match: { kind: "batch", batch_id: "nist-ai-rmf-test-maps@bl37" }, after: ["nist-ai-rmf", "cmmc-test-library"] },
+          { key: "nist-ai-rmf-iso42001-cross-map", label: "NIST AI RMF and ISO 42001 cross-map", migration: "1587", match: { kind: "batch", batch_id: "nist-ai-rmf-iso42001-cross-map@bl37" }, after: ["nist-ai-rmf-test-maps", "iso-42001-test-maps"] }
         ]
       }
     ];
@@ -78373,6 +79253,7 @@ var ABANDONED_RUN_MS;
 var init_gateway = __esm({
   "packages/core/dist/egress/gateway.js"() {
     "use strict";
+    init_ai_provider_registry();
     init_audit_crypto2();
     init_data_classes();
     init_tasks();
@@ -79834,6 +80715,8 @@ var init_data_plane_router = __esm({
       "supplier_grants",
       "register_subscriptions",
       "release_acknowledgements",
+      // BL-204 S3 (migration 1555): an insured workspace's scan consent to an insurer / broker organization.
+      "scan_consents",
       "entry_review_requests",
       "supplier_disclosure_requests",
       "org_ai_risk_bars",
@@ -80222,6 +81105,17 @@ var init_data_plane_router = __esm({
       // 1470 (V123-C-3)
       "supplier_score_history",
       // 1480 (BL-71)
+      "site_claims",
+      "site_scans",
+      "site_scan_pages",
+      // 1555 (BL-204 S2)
+      "mock_audit_runs",
+      // 1599 (BL-230)
+      "webauthn_credentials",
+      "webauthn_challenges",
+      // 1601 (BL-229)
+      "referral_invites",
+      // 1603 (BL-247; was runtime DDL in the route)
       // V114-2-4 (ADR-0106, migrations 862 / 863): outbound webhook endpoints + append-only delivery log.
       "outbound_webhook_endpoints",
       "outbound_webhook_deliveries",
@@ -80368,6 +81262,10 @@ var init_data_plane_router = __esm({
       "cloud_production_accounts",
       // V108-8-13 (migration 631): signed CI runs from a workflow the workspace does not trust yet (Setup "Trust it")
       "ci_identity_observations",
+      // BL-204 S1 (migration 1550): per-system CI OIDC trust + the exchange log
+      "system_ci_trusts",
+      "ci_oidc_exchanges",
+      "setup_handoff_links",
       // v10.9 Track 2 / ADR-0088 §1 (migrations 653–654): resource instances under inventory items + their discovery sources
       "infra_resources",
       "infra_resource_sources",
@@ -80455,7 +81353,7 @@ var init_ai_program_ask_service = __esm({
 });
 
 // packages/core/dist/services/rule-facts-service.js
-var RULE_FACT_FIELDS, LIST_FIELDS;
+var RULE_FACT_SCALARS, RULE_FACT_FIELDS, LIST_FIELDS;
 var init_rule_facts_service = __esm({
   "packages/core/dist/services/rule-facts-service.js"() {
     "use strict";
@@ -80464,7 +81362,8 @@ var init_rule_facts_service = __esm({
     init_scope_defaults_service();
     init_system_applicability_service();
     init_scope_model();
-    RULE_FACT_FIELDS = [...RULE_FACT_BOOLEANS, ...Object.keys(RULE_FACT_BANDS), ...Object.keys(RULE_FACT_LISTS)];
+    RULE_FACT_SCALARS = ["gpai_model_status"];
+    RULE_FACT_FIELDS = [...RULE_FACT_BOOLEANS, ...Object.keys(RULE_FACT_BANDS), ...Object.keys(RULE_FACT_LISTS), ...RULE_FACT_SCALARS];
     LIST_FIELDS = Object.keys(RULE_FACT_LISTS);
   }
 });
@@ -80500,6 +81399,7 @@ var init_derived_work_service = __esm({
     init_applicability_determination_service();
     init_work_item_service();
     init_sql_in();
+    init_certification_service();
   }
 });
 
@@ -81342,7 +82242,280 @@ var init_control_check_service = __esm({
   }
 });
 
+// packages/core/dist/services/brick-evidence-service.js
+function brickCheckKey(brickId, checkId) {
+  return canonicalCheckKey(`brick:${brickId}/${checkId}`);
+}
+function getBrickCheck(brickId, checkId, catalog = BRICK_CHECKS) {
+  const key = brickCheckKey(brickId, checkId);
+  return catalog === BRICK_CHECKS ? BY_KEY8.get(key) ?? null : catalog.find((e) => e.check_key === key) ?? null;
+}
+function rowsOf(raw) {
+  const text7 = raw.trim();
+  if (!text7)
+    return "empty";
+  if (text7.startsWith("{")) {
+    let v;
+    try {
+      v = JSON.parse(text7);
+    } catch {
+      v = void 0;
+    }
+    if (v && typeof v === "object" && !Array.isArray(v) && Array.isArray(v.records)) {
+      const env = v;
+      const extra = Object.keys(env).find((k) => !ENVELOPE_KEYS.has(k));
+      if (extra)
+        return `unknown_envelope_field:${extra.slice(0, 40)}`;
+      if (env.type !== void 0 && env.type !== "evidence")
+        return "not_evidence";
+      if (env.brick !== void 0 && typeof env.brick !== "string")
+        return "invalid_json";
+      return env.records;
+    }
+  }
+  if (text7.startsWith("[")) {
+    try {
+      const v = JSON.parse(text7);
+      return Array.isArray(v) ? v : "invalid_json";
+    } catch {
+      return "invalid_json";
+    }
+  }
+  const out = [];
+  for (const line2 of text7.split(/\r?\n/)) {
+    if (!line2.trim())
+      continue;
+    try {
+      out.push(JSON.parse(line2));
+    } catch {
+      return "invalid_json";
+    }
+  }
+  return out;
+}
+function validateRow(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v))
+    return "row_not_object";
+  const o = v;
+  for (const k of Object.keys(o))
+    if (!ALLOWED.has(k))
+      return `unknown_field:${k.slice(0, 40)}`;
+  if (!str5(o.id) || !ROW_ID_RE.test(o.id))
+    return "bad_id";
+  if (!str5(o.control_id) || !CONTROL_ID_RE.test(o.control_id))
+    return "bad_control_id";
+  if (!str5(o.system_id) || o.system_id.length < 1 || o.system_id.length > 128)
+    return "bad_system_id";
+  if (!str5(o.check_id) || !SNAKE_RE.test(o.check_id) || o.check_id.length > 64)
+    return "bad_check_id";
+  if (o.result !== "pass" && o.result !== "fail" && o.result !== "not_applicable")
+    return "bad_result";
+  let na_reason = null;
+  if (o.result === "not_applicable") {
+    if (!str5(o.na_reason) || !NA_REASONS.includes(o.na_reason))
+      return "bad_na_reason";
+    na_reason = o.na_reason;
+  } else if (o.na_reason !== void 0 && o.na_reason !== null)
+    return "na_reason_without_not_applicable";
+  let metrics = null;
+  if (o.metrics !== void 0 && o.metrics !== null) {
+    const m = metricsOf(o.metrics);
+    if (typeof m === "string")
+      return m;
+    metrics = m;
+  }
+  if (!str5(o.inputs_sha256) || !SHA_RE.test(o.inputs_sha256))
+    return "bad_inputs_sha256";
+  if (!str5(o.observed_on) || !DATE_RE2.test(o.observed_on) || Number.isNaN(Date.parse(o.observed_on)))
+    return "bad_observed_on";
+  const b = str5(o.brick) ? BRICK_RE.exec(o.brick) : null;
+  if (!b)
+    return "bad_brick";
+  let detail = null;
+  if (o.detail !== void 0 && o.detail !== null) {
+    if (!str5(o.detail) || o.detail.length > DETAIL_MAX)
+      return "detail_too_long";
+    if (PATH_RE.test(o.detail))
+      return "detail_has_path";
+    detail = o.detail;
+  }
+  let citations = [];
+  if (o.citations !== void 0 && o.citations !== null) {
+    if (!Array.isArray(o.citations) || o.citations.length > CITATIONS_MAX || !o.citations.every((c) => str5(c) && c.length <= CITATION_MAX))
+      return "bad_citations";
+    citations = o.citations;
+  }
+  for (const k of ["spec_id", "spec_sha"]) {
+    if (o[k] !== void 0 && o[k] !== null && (!str5(o[k]) || o[k].length > 128))
+      return `bad_${k}`;
+  }
+  return {
+    id: o.id,
+    control_id: o.control_id,
+    system_id: o.system_id,
+    check_id: o.check_id,
+    result: o.result,
+    na_reason,
+    metrics,
+    inputs_sha256: o.inputs_sha256,
+    observed_on: o.observed_on,
+    brick: o.brick,
+    brick_id: b[1],
+    brick_version: b[2],
+    detail,
+    citations,
+    spec_id: o.spec_id ?? null,
+    spec_sha: o.spec_sha ?? null
+  };
+}
+function metricsOf(v) {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || Object.getPrototypeOf(v) !== Object.prototype)
+    return "bad_metrics";
+  const entries2 = Object.entries(v);
+  if (entries2.length > METRICS_MAX)
+    return "too_many_metrics";
+  const out = {};
+  for (const [k, val] of entries2) {
+    if (k.length > METRIC_KEY_MAX || !SNAKE_RE.test(k))
+      return "bad_metric_key";
+    if (typeof val === "boolean" || typeof val === "number" && Number.isFinite(val))
+      out[k] = val;
+    else
+      return "bad_metric_value";
+  }
+  return out;
+}
+function parseBrickEvidence(raw, systemId, catalog = BRICK_CHECKS) {
+  const rows = rowsOf(raw);
+  if (typeof rows === "string")
+    return { ok: false, error: rows, row: null };
+  if (rows.length === 0)
+    return { ok: false, error: "empty", row: null };
+  if (rows.length > MAX_ROWS)
+    return { ok: false, error: "too_many_rows", row: null };
+  const accepted = [];
+  const refused = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const [i, v] of rows.entries()) {
+    const row = validateRow(v);
+    if (typeof row === "string")
+      return { ok: false, error: row, row: i };
+    if (seen.has(row.id))
+      continue;
+    seen.add(row.id);
+    const check2 = getBrickCheck(row.brick_id, row.check_id, catalog);
+    if (!check2) {
+      refused.push({ id: row.id, reason: "unknown_check" });
+      continue;
+    }
+    if (!check2.control_ids.includes(row.control_id)) {
+      refused.push({ id: row.id, reason: "control_mismatch" });
+      continue;
+    }
+    if (row.system_id !== systemId) {
+      refused.push({ id: row.id, reason: "system_mismatch" });
+      continue;
+    }
+    accepted.push({ row, check: check2 });
+  }
+  return { ok: true, accepted, refused };
+}
+var entry, BRICK_CHECKS, BY_KEY8, NA_REASONS, METRICS_MAX, METRIC_KEY_MAX, ALLOWED, ROW_ID_RE, SNAKE_RE, CONTROL_ID_RE, SHA_RE, BRICK_RE, DATE_RE2, MAX_ROWS, DETAIL_MAX, CITATION_MAX, CITATIONS_MAX, PATH_RE, ENVELOPE_KEYS, str5;
+var init_brick_evidence_service = __esm({
+  "packages/core/dist/services/brick-evidence-service.js"() {
+    "use strict";
+    init_assessment_test_service();
+    entry = (brick_id, check_id, control_id, freshness_days, display_name, also = []) => ({
+      brick_id,
+      check_id,
+      check_key: brickCheckKey(brick_id, check_id),
+      control_id,
+      control_ids: Object.freeze([control_id, ...also.filter((c) => c !== control_id)]),
+      freshness_days,
+      display_name
+    });
+    BRICK_CHECKS = Object.freeze([
+      entry("ai-notice-kit", "notice_shipped", "ai_interaction_disclosure", 7, "AI notice shipped in every placement"),
+      entry("ai-policy-pack", "policy_current", "ai_use_policy", 30, "AI use policy published from current duties"),
+      entry("ai-policy-pack", "acknowledged", "ai_use_policy", 30, "AI use policy acknowledged by people in scope"),
+      entry("incident-clocks", "reported_on_time", "critical_incident_reporting", 30, "Incident reports filed before each deadline"),
+      entry("incident-clocks", "runbook_present", "critical_incident_reporting", 30, "Incident runbook current in the repository"),
+      // V124-3-3 (wave 2, M5): human-route 0.1.0's four checks (brick.yaml `satisfies`). escalation_test is evidence for two
+      // controls (V124-3-1): AG-5 first, as the card names it. The kit runs monthly; appeal_route_current judges the
+      // yearly sign-off itself, so every check is fresh for 30 days. handoff_target_set waits for CLI 0.3.0 / Q5.
+      entry("human-route", "handoff_shown", "human_escalation_path", 30, "Route to a person shown on every channel"),
+      entry("human-route", "escalation_test", "AG-5", 30, "Escalation to a person tested on every channel", ["human_escalation_path"]),
+      entry("human-route", "human_review_hook", "human_intervention", 30, "Adverse decisions go through human review"),
+      entry("human-route", "appeal_route_current", "appeal_process", 30, "Appeal procedure signed and shown on adverse notices"),
+      // log-retention 0.1.0 (M11, V124-4-2; spike/v124-log-retention 39984c6): settings only, never log content, monthly.
+      // Controls as the card names them, primary first. Before CLI 0.3.0 the kit sends only its snake_case rows
+      // (record_retention, audit_logging) and holds the AL / AS / AG rows back locally (0.2.2 refuses them, bad_control_id).
+      entry("log-retention", "retention_meets_owed", "record_retention", 30, "Logs kept at least as long as the duties require", ["AL-3"]),
+      entry("log-retention", "logs_immutable", "AL-1", 30, "Log storage is write-once for the owed period", ["AL-3"]),
+      entry("log-retention", "logging_enabled", "audit_logging", 30, "Every model call, decision and agent action is logged", ["AL-1", "AS-5", "AG-6"]),
+      entry("log-retention", "version_fields_logged", "AL-2", 30, "Logs record the model version and prompt template"),
+      // age-gate-attest 0.1.0 (M10, V124-4-3; spike/v124-age-gate-attest 79f5d51): the age-assurance element of
+      // minor_user_protections only (owner Q2). The kit runs monthly and judges the yearly attestations itself (365 days),
+      // so every check is fresh for 30 days. Snake_case control, so
+      // CLI 0.2.2 sends every row. Never reads ages, IDs, images or vendor scores.
+      entry("age-gate-attest", "gate_before_surface", "minor_user_protections", 30, "Age check runs before the gated features"),
+      entry("age-gate-attest", "attestation_current", "minor_user_protections", 30, "Age-assurance attestation signed and current"),
+      entry("age-gate-attest", "method_meets_duty", "minor_user_protections", 30, "Age-assurance method meets every law that applies"),
+      entry("age-gate-attest", "vendor_attestation_received", "minor_user_protections", 30, "Age vendor's signed answer received"),
+      // provenance-kit 0.1.0 (M2, V124-4-4; spike/v124-provenance-kit 5fd54a9): C2PA only (D-124-10), monthly. Controls as
+      // the card names them, primary first; platform_provenance_handling / provenance_kept are out (Q4). Before CLI 0.3.0
+      // the kit sends only its snake_case rows and holds the LS-9 / LS-10 rows back locally (0.2.2 refuses them).
+      entry("provenance-kit", "provenance_wired", "synthetic_content_marking", 30, "Provenance attached on every media generation path", ["LS-9"]),
+      entry("provenance-kit", "sample_manifest_valid", "synthetic_content_marking", 30, "A sample output carries a valid C2PA manifest", ["LS-9", "LS-10"]),
+      entry("provenance-kit", "label_shown", "deepfake_disclosure", 30, "Visible AI label on every surface that owes one", ["LS-10"]),
+      // authority-compiler 0.1.0 (M12, V124-4-5; spike/v124-authority-compiler 8e45319): compiles the ACTIVE authority
+      // declaration to AWS IAM + Bedrock action groups + OPA (D-124-7), allow / deny only (D-124-8: no cap_refused in 0.1).
+      // Freshness per check as the kit declares it: the read-back weekly, a kill-switch test 90 days (ADR-0135). Before
+      // CLI 0.3.0 the kit sends only its human_oversight rows (and only for systems that owe that duty) and holds the
+      // AS-2 / AG-2 / AS-4 rows back locally (0.2.2 refuses control-id-form rows).
+      entry("authority-compiler", "authority_compiled", "AS-2", 30, "Approved authority compiled into enforceable policy", ["AG-2"]),
+      entry("authority-compiler", "ceiling_expressible", "AS-2", 30, "Every prohibited action and limit has an enforcing rule"),
+      entry("authority-compiler", "deployed_matches", "AS-2", 7, "Deployed policy matches the compiled policy", ["AG-2"]),
+      entry("authority-compiler", "kill_switch_halts", "AS-4", 90, "Kill switch tested and halts the agent in time", ["human_oversight"])
+    ]);
+    BY_KEY8 = new Map(BRICK_CHECKS.map((e) => [e.check_key, e]));
+    NA_REASONS = ["no_surface", "connector_absent", "not_owed"];
+    METRICS_MAX = 16;
+    METRIC_KEY_MAX = 64;
+    ALLOWED = /* @__PURE__ */ new Set([
+      "id",
+      "control_id",
+      "system_id",
+      "check_id",
+      "result",
+      "inputs_sha256",
+      "observed_on",
+      "brick",
+      "detail",
+      "citations",
+      "spec_id",
+      "spec_sha",
+      "na_reason",
+      "metrics"
+    ]);
+    ROW_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
+    SNAKE_RE = /^[a-z0-9]+(_[a-z0-9]+)*$/;
+    CONTROL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+    SHA_RE = /^[0-9a-f]{64}$/;
+    BRICK_RE = /^([a-z0-9]+(?:-[a-z0-9]+)*)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+    DATE_RE2 = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+    MAX_ROWS = 1e3;
+    DETAIL_MAX = 280;
+    CITATION_MAX = 200;
+    CITATIONS_MAX = 10;
+    PATH_RE = /(^|[\s"'(=])(?:[A-Za-z]:\\|\\\\|\.{1,2}\/|\/)?[\w.-]+[\\/][\w.\\/-]*\.\w{1,8}(?=$|[\s"'),;:])/;
+    ENVELOPE_KEYS = /* @__PURE__ */ new Set(["brick", "type", "records"]);
+    str5 = (v) => typeof v === "string";
+  }
+});
+
 // packages/core/dist/services/agent-authority-service.js
+var KILL_SWITCH_BRICK_CHECK_KEY;
 var init_agent_authority_service = __esm({
   "packages/core/dist/services/agent-authority-service.js"() {
     "use strict";
@@ -81351,6 +82524,15 @@ var init_agent_authority_service = __esm({
     init_finding_service();
     init_control_check_service();
     init_audit_crypto2();
+    init_brick_evidence_service();
+    KILL_SWITCH_BRICK_CHECK_KEY = brickCheckKey("authority-compiler", "kill_switch_halts");
+  }
+});
+
+// packages/core/dist/utils/sweep-scope.js
+var init_sweep_scope = __esm({
+  "packages/core/dist/utils/sweep-scope.js"() {
+    "use strict";
   }
 });
 
@@ -81360,6 +82542,7 @@ var init_system_class_inference_service = __esm({
     "use strict";
     init_finding_service();
     init_agent_authority_service();
+    init_sweep_scope();
     init_monitoring_rule_set_service();
   }
 });
@@ -83560,6 +84743,23 @@ var init_certification_package_service = __esm({
   }
 });
 
+// packages/core/dist/services/webauthn-verify.js
+var init_webauthn_verify = __esm({
+  "packages/core/dist/services/webauthn-verify.js"() {
+    "use strict";
+  }
+});
+
+// packages/core/dist/services/passkey-service.js
+var PASSKEY_CHALLENGE_TTL_MS;
+var init_passkey_service = __esm({
+  "packages/core/dist/services/passkey-service.js"() {
+    "use strict";
+    init_webauthn_verify();
+    PASSKEY_CHALLENGE_TTL_MS = 5 * 6e4;
+  }
+});
+
 // packages/core/dist/programs/objective-label.js
 var init_objective_label = __esm({
   "packages/core/dist/programs/objective-label.js"() {
@@ -83614,6 +84814,7 @@ var init_signature_request_service = __esm({
     init_certification_package_service();
     init_sod_service();
     init_work_item_service();
+    init_passkey_service();
     init_package_lifecycle_service();
     SIGNABLE_ARTIFACT_KINDS = [
       "certification_package",
@@ -83624,7 +84825,9 @@ var init_signature_request_service = __esm({
       "risk_acceptance",
       "management_response",
       // v10.2 / ADR-0058 §5: a CMMC affirmation, signed only by the named affirming official.
-      "cmmc_affirmation"
+      "cmmc_affirmation",
+      // BL-229 PR 3: a routed acceptance renewal, signed only by the eligible renewer it names (acceptance-renewal-signing).
+      "acceptance_renewal"
     ];
     KIND_SET3 = new Set(SIGNABLE_ARTIFACT_KINDS);
   }
@@ -83860,6 +85063,25 @@ var init_risk_acceptance_service = __esm({
   }
 });
 
+// packages/core/dist/connectors/guardrail-strength.js
+function parseGuardrailStrength(v) {
+  if (typeof v !== "string")
+    return null;
+  const u = v.trim().toUpperCase();
+  return GUARDRAIL_STRENGTHS.includes(u) ? u : null;
+}
+function guardrailStrengthWord(s) {
+  return s[0] + s.slice(1).toLowerCase();
+}
+var GUARDRAIL_STRENGTHS;
+var init_guardrail_strength = __esm({
+  "packages/core/dist/connectors/guardrail-strength.js"() {
+    "use strict";
+    init_ai_collector2();
+    GUARDRAIL_STRENGTHS = ["NONE", "LOW", "MEDIUM", "HIGH"];
+  }
+});
+
 // packages/core/dist/services/check-fact-labels.js
 function failingOf(facts, checkedKey, failingKey, noun, subject, bad, good) {
   const checked = num3(facts[checkedKey]);
@@ -83871,16 +85093,23 @@ function failingOf(facts, checkedKey, failingKey, noun, subject, bad, good) {
   const n = failing.length;
   return n ? mk(subject, `${bad} on ${n} of ${checked} ${noun}${checked === 1 ? "" : "s"}`, `${good} for all`) : mk(subject, `${good} on all ${checked} ${noun}${checked === 1 ? "" : "s"}`, null);
 }
-var num3, list, onOff2, mk, FACT_FIELD_LABELS, CHECK_FACT_LABELERS, MEASUREMENT_LABELS;
+var num3, list, onOff2, strengthWord, mk, FACT_FIELD_LABELS, CHECK_FACT_LABELERS, MEASUREMENT_LABELS;
 var init_check_fact_labels = __esm({
   "packages/core/dist/services/check-fact-labels.js"() {
     "use strict";
+    init_guardrail_strength();
     num3 = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
     list = (v) => Array.isArray(v) ? v : null;
     onOff2 = (b) => b ? "On" : "Off";
+    strengthWord = (v) => {
+      const s = parseGuardrailStrength(v);
+      return s ? guardrailStrengthWord(s) : null;
+    };
     mk = (subject, observed, expected) => ({ label: expected ? `${subject}: ${observed} \xB7 expected ${expected}` : `${subject}: ${observed}`, observed, expected });
     FACT_FIELD_LABELS = Object.freeze({
       prompt_attack_input: { label: "Prompt-attack filter", value: (v) => typeof v === "boolean" ? onOff2(v) : String(v) },
+      // BL-60: the first run after the strength was added reads "not recorded → High" (one change per guardrail).
+      prompt_attack_strength: { label: "Prompt-attack filter strength", value: (v) => v === void 0 || v === null ? "not recorded" : strengthWord(v) ?? String(v) },
       content_filter_count: { label: "Content filters" },
       templates_with_filter: { label: "Templates with the prompt-injection filter" },
       templates: { label: "Model Armor templates" },
@@ -83892,7 +85121,14 @@ var init_check_fact_labels = __esm({
       failing_accounts: { label: "Accounts failing", value: (v) => Array.isArray(v) ? String(v.length) : String(v) }
     });
     CHECK_FACT_LABELERS = Object.freeze({
-      ai_prompt_attack_filter: (f) => {
+      ai_prompt_attack_filter: (f, { status }) => {
+        const strength = strengthWord(f.prompt_attack_strength);
+        if (strength) {
+          const expected = strengthWord(f.expected_strength);
+          if (expected)
+            return mk("Prompt-attack filter", strength, status === "fail" ? expected : null);
+          return mk("Prompt-attack filter", strength === "None" ? "Off" : strength, strength === "None" ? "On" : null);
+        }
         if (typeof f.prompt_attack_input === "boolean")
           return mk("Prompt-attack filter", onOff2(f.prompt_attack_input), f.prompt_attack_input ? null : "On");
         if (num3(f.guardrails_with_prompt_attack_input) === 0)
@@ -83973,6 +85209,7 @@ var init_pack_validity_service = __esm({
     init_audit_crypto2();
     init_sql_in();
     init_alerts_service();
+    init_sweep_scope();
     init_monitoring_rule_set_service();
     PACK_REASON_CLEARS = Object.freeze({
       new_system_without_authority: "resign",
@@ -84064,6 +85301,7 @@ var init_coverage_service = __esm({
     init_assignment_service();
     init_sod_service();
     init_signature_request_service();
+    init_passkey_service();
     init_work_item_service();
     init_finding_service();
     init_invitation_service();
@@ -84508,6 +85746,7 @@ var init_today_service = __esm({
   "packages/core/dist/services/today-service.js"() {
     "use strict";
     init_manifests2();
+    init_workspace_settings_service();
     init_govramp_conmon_service();
     init_assignment_service();
     init_sod_service();
@@ -84554,6 +85793,7 @@ var init_found_not_declared_service = __esm({
     init_monitoring_rule_set_service();
     init_ai_use_mapping_service();
     init_ai_use_declaration_service();
+    init_sweep_scope();
   }
 });
 
@@ -84949,7 +86189,7 @@ var init_fulfillment_brief_service = __esm({
       unmonitored_ci: "Every relevant configuration item of the control carries a passing, fresh, verified method \u2014 the coverage reason unmonitored_ci clears.",
       control_check_failure: "The failing check passes on its next run and the finding closes on that evidence.",
       release_gap: "The release gap leaves the readiness score and the finding auto-closes.",
-      enabler_gap: "GaCPro observes the step's result (its verified_by rule) and marks the enabler done \u2014 never self-reported."
+      enabler_gap: "GaCPro sees the step's result and marks it done; nothing is self-reported."
     });
     FAMILY_FALLBACK_OBSERVATION = Object.freeze({
       monitoring: "The coverage reason on this control clears on the next computed read.",
@@ -85114,255 +86354,6 @@ var init_ai_signal_check_runner_service = __esm({
   }
 });
 
-// packages/core/dist/services/brick-evidence-service.js
-function brickCheckKey(brickId, checkId) {
-  return canonicalCheckKey(`brick:${brickId}/${checkId}`);
-}
-function getBrickCheck(brickId, checkId, catalog = BRICK_CHECKS) {
-  const key = brickCheckKey(brickId, checkId);
-  return catalog === BRICK_CHECKS ? BY_KEY8.get(key) ?? null : catalog.find((e) => e.check_key === key) ?? null;
-}
-function rowsOf(raw) {
-  const text7 = raw.trim();
-  if (!text7)
-    return "empty";
-  if (text7.startsWith("{")) {
-    let v;
-    try {
-      v = JSON.parse(text7);
-    } catch {
-      v = void 0;
-    }
-    if (v && typeof v === "object" && !Array.isArray(v) && Array.isArray(v.records)) {
-      const env = v;
-      const extra = Object.keys(env).find((k) => !ENVELOPE_KEYS.has(k));
-      if (extra)
-        return `unknown_envelope_field:${extra.slice(0, 40)}`;
-      if (env.type !== void 0 && env.type !== "evidence")
-        return "not_evidence";
-      if (env.brick !== void 0 && typeof env.brick !== "string")
-        return "invalid_json";
-      return env.records;
-    }
-  }
-  if (text7.startsWith("[")) {
-    try {
-      const v = JSON.parse(text7);
-      return Array.isArray(v) ? v : "invalid_json";
-    } catch {
-      return "invalid_json";
-    }
-  }
-  const out = [];
-  for (const line2 of text7.split(/\r?\n/)) {
-    if (!line2.trim())
-      continue;
-    try {
-      out.push(JSON.parse(line2));
-    } catch {
-      return "invalid_json";
-    }
-  }
-  return out;
-}
-function validateRow(v) {
-  if (!v || typeof v !== "object" || Array.isArray(v))
-    return "row_not_object";
-  const o = v;
-  for (const k of Object.keys(o))
-    if (!ALLOWED.has(k))
-      return `unknown_field:${k.slice(0, 40)}`;
-  if (!str5(o.id) || !ROW_ID_RE.test(o.id))
-    return "bad_id";
-  if (!str5(o.control_id) || !CONTROL_ID_RE.test(o.control_id))
-    return "bad_control_id";
-  if (!str5(o.system_id) || o.system_id.length < 1 || o.system_id.length > 128)
-    return "bad_system_id";
-  if (!str5(o.check_id) || !SNAKE_RE.test(o.check_id) || o.check_id.length > 64)
-    return "bad_check_id";
-  if (o.result !== "pass" && o.result !== "fail" && o.result !== "not_applicable")
-    return "bad_result";
-  let na_reason = null;
-  if (o.result === "not_applicable") {
-    if (!str5(o.na_reason) || !NA_REASONS.includes(o.na_reason))
-      return "bad_na_reason";
-    na_reason = o.na_reason;
-  } else if (o.na_reason !== void 0 && o.na_reason !== null)
-    return "na_reason_without_not_applicable";
-  let metrics = null;
-  if (o.metrics !== void 0 && o.metrics !== null) {
-    const m = metricsOf(o.metrics);
-    if (typeof m === "string")
-      return m;
-    metrics = m;
-  }
-  if (!str5(o.inputs_sha256) || !SHA_RE.test(o.inputs_sha256))
-    return "bad_inputs_sha256";
-  if (!str5(o.observed_on) || !DATE_RE2.test(o.observed_on) || Number.isNaN(Date.parse(o.observed_on)))
-    return "bad_observed_on";
-  const b = str5(o.brick) ? BRICK_RE.exec(o.brick) : null;
-  if (!b)
-    return "bad_brick";
-  let detail = null;
-  if (o.detail !== void 0 && o.detail !== null) {
-    if (!str5(o.detail) || o.detail.length > DETAIL_MAX)
-      return "detail_too_long";
-    if (PATH_RE.test(o.detail))
-      return "detail_has_path";
-    detail = o.detail;
-  }
-  let citations = [];
-  if (o.citations !== void 0 && o.citations !== null) {
-    if (!Array.isArray(o.citations) || o.citations.length > CITATIONS_MAX || !o.citations.every((c) => str5(c) && c.length <= CITATION_MAX))
-      return "bad_citations";
-    citations = o.citations;
-  }
-  for (const k of ["spec_id", "spec_sha"]) {
-    if (o[k] !== void 0 && o[k] !== null && (!str5(o[k]) || o[k].length > 128))
-      return `bad_${k}`;
-  }
-  return {
-    id: o.id,
-    control_id: o.control_id,
-    system_id: o.system_id,
-    check_id: o.check_id,
-    result: o.result,
-    na_reason,
-    metrics,
-    inputs_sha256: o.inputs_sha256,
-    observed_on: o.observed_on,
-    brick: o.brick,
-    brick_id: b[1],
-    brick_version: b[2],
-    detail,
-    citations,
-    spec_id: o.spec_id ?? null,
-    spec_sha: o.spec_sha ?? null
-  };
-}
-function metricsOf(v) {
-  if (typeof v !== "object" || v === null || Array.isArray(v) || Object.getPrototypeOf(v) !== Object.prototype)
-    return "bad_metrics";
-  const entries2 = Object.entries(v);
-  if (entries2.length > METRICS_MAX)
-    return "too_many_metrics";
-  const out = {};
-  for (const [k, val] of entries2) {
-    if (k.length > METRIC_KEY_MAX || !SNAKE_RE.test(k))
-      return "bad_metric_key";
-    if (typeof val === "boolean" || typeof val === "number" && Number.isFinite(val))
-      out[k] = val;
-    else
-      return "bad_metric_value";
-  }
-  return out;
-}
-function parseBrickEvidence(raw, systemId, catalog = BRICK_CHECKS) {
-  const rows = rowsOf(raw);
-  if (typeof rows === "string")
-    return { ok: false, error: rows, row: null };
-  if (rows.length === 0)
-    return { ok: false, error: "empty", row: null };
-  if (rows.length > MAX_ROWS)
-    return { ok: false, error: "too_many_rows", row: null };
-  const accepted = [];
-  const refused = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const [i, v] of rows.entries()) {
-    const row = validateRow(v);
-    if (typeof row === "string")
-      return { ok: false, error: row, row: i };
-    if (seen.has(row.id))
-      continue;
-    seen.add(row.id);
-    const check2 = getBrickCheck(row.brick_id, row.check_id, catalog);
-    if (!check2) {
-      refused.push({ id: row.id, reason: "unknown_check" });
-      continue;
-    }
-    if (!check2.control_ids.includes(row.control_id)) {
-      refused.push({ id: row.id, reason: "control_mismatch" });
-      continue;
-    }
-    if (row.system_id !== systemId) {
-      refused.push({ id: row.id, reason: "system_mismatch" });
-      continue;
-    }
-    accepted.push({ row, check: check2 });
-  }
-  return { ok: true, accepted, refused };
-}
-var entry, BRICK_CHECKS, BY_KEY8, NA_REASONS, METRICS_MAX, METRIC_KEY_MAX, ALLOWED, ROW_ID_RE, SNAKE_RE, CONTROL_ID_RE, SHA_RE, BRICK_RE, DATE_RE2, MAX_ROWS, DETAIL_MAX, CITATION_MAX, CITATIONS_MAX, PATH_RE, ENVELOPE_KEYS, str5;
-var init_brick_evidence_service = __esm({
-  "packages/core/dist/services/brick-evidence-service.js"() {
-    "use strict";
-    init_assessment_test_service();
-    entry = (brick_id, check_id, control_id, freshness_days, display_name, also = []) => ({
-      brick_id,
-      check_id,
-      check_key: brickCheckKey(brick_id, check_id),
-      control_id,
-      control_ids: Object.freeze([control_id, ...also.filter((c) => c !== control_id)]),
-      freshness_days,
-      display_name
-    });
-    BRICK_CHECKS = Object.freeze([
-      entry("ai-notice-kit", "notice_shipped", "ai_interaction_disclosure", 7, "AI notice shipped in every placement"),
-      entry("ai-policy-pack", "policy_current", "ai_use_policy", 30, "AI use policy published from current duties"),
-      entry("ai-policy-pack", "acknowledged", "ai_use_policy", 30, "AI use policy acknowledged by people in scope"),
-      entry("incident-clocks", "reported_on_time", "critical_incident_reporting", 30, "Incident reports filed before each deadline"),
-      entry("incident-clocks", "runbook_present", "critical_incident_reporting", 30, "Incident runbook current in the repository"),
-      // V124-3-3 (wave 2, M5): human-route 0.1.0's four checks (brick.yaml `satisfies`). escalation_test is evidence for two
-      // controls (V124-3-1): AG-5 first, as the card names it. The kit runs monthly; appeal_route_current judges the
-      // yearly sign-off itself, so every check is fresh for 30 days. handoff_target_set waits for CLI 0.3.0 / Q5.
-      entry("human-route", "handoff_shown", "human_escalation_path", 30, "Route to a person shown on every channel"),
-      entry("human-route", "escalation_test", "AG-5", 30, "Escalation to a person tested on every channel", ["human_escalation_path"]),
-      entry("human-route", "human_review_hook", "human_intervention", 30, "Adverse decisions go through human review"),
-      entry("human-route", "appeal_route_current", "appeal_process", 30, "Appeal procedure signed and shown on adverse notices"),
-      // log-retention 0.1.0 (M11, V124-4-2; spike/v124-log-retention 39984c6): settings only, never log content, monthly.
-      // Controls as the card names them, primary first. Before CLI 0.3.0 the kit sends only its snake_case rows
-      // (record_retention, audit_logging) and holds the AL / AS / AG rows back locally (0.2.2 refuses them, bad_control_id).
-      entry("log-retention", "retention_meets_owed", "record_retention", 30, "Logs kept at least as long as the duties require", ["AL-3"]),
-      entry("log-retention", "logs_immutable", "AL-1", 30, "Log storage is write-once for the owed period", ["AL-3"]),
-      entry("log-retention", "logging_enabled", "audit_logging", 30, "Every model call, decision and agent action is logged", ["AL-1", "AS-5", "AG-6"]),
-      entry("log-retention", "version_fields_logged", "AL-2", 30, "Logs record the model version and prompt template")
-    ]);
-    BY_KEY8 = new Map(BRICK_CHECKS.map((e) => [e.check_key, e]));
-    NA_REASONS = ["no_surface", "connector_absent", "not_owed"];
-    METRICS_MAX = 16;
-    METRIC_KEY_MAX = 64;
-    ALLOWED = /* @__PURE__ */ new Set([
-      "id",
-      "control_id",
-      "system_id",
-      "check_id",
-      "result",
-      "inputs_sha256",
-      "observed_on",
-      "brick",
-      "detail",
-      "citations",
-      "spec_id",
-      "spec_sha",
-      "na_reason",
-      "metrics"
-    ]);
-    ROW_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
-    SNAKE_RE = /^[a-z0-9]+(_[a-z0-9]+)*$/;
-    CONTROL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-    SHA_RE = /^[0-9a-f]{64}$/;
-    BRICK_RE = /^([a-z0-9]+(?:-[a-z0-9]+)*)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
-    DATE_RE2 = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
-    MAX_ROWS = 1e3;
-    DETAIL_MAX = 280;
-    CITATION_MAX = 200;
-    CITATIONS_MAX = 10;
-    PATH_RE = /(^|[\s"'(=])(?:[A-Za-z]:\\|\\\\|\.{1,2}\/|\/)?[\w.-]+[\\/][\w.\\/-]*\.\w{1,8}(?=$|[\s"'),;:])/;
-    ENVELOPE_KEYS = /* @__PURE__ */ new Set(["brick", "type", "records"]);
-    str5 = (v) => typeof v === "string";
-  }
-});
-
 // packages/core/dist/services/brick-evidence-alert-service.js
 var init_brick_evidence_alert_service = __esm({
   "packages/core/dist/services/brick-evidence-alert-service.js"() {
@@ -85378,13 +86369,17 @@ var init_ci_control_status_service = __esm({
   "packages/core/dist/services/ci-control-status-service.js"() {
     "use strict";
     init_preview();
+    init_sql_dialect2();
   }
 });
 
 // packages/core/dist/services/system-repository-service.js
+var RUN_STALL_MS;
 var init_system_repository_service = __esm({
   "packages/core/dist/services/system-repository-service.js"() {
     "use strict";
+    init_ci_policy_gate();
+    RUN_STALL_MS = 3 * 6e4;
   }
 });
 
@@ -86614,6 +87609,13 @@ var init_monitoring_summary_service = __esm({
   }
 });
 
+// packages/core/dist/services/fulfillment-brief-text.js
+var init_fulfillment_brief_text = __esm({
+  "packages/core/dist/services/fulfillment-brief-text.js"() {
+    "use strict";
+  }
+});
+
 // packages/core/dist/services/gap-finding-service.js
 var GAP_FINDING_SEVERITY_FALLBACK, CI_REASON_TEXT;
 var init_gap_finding_service = __esm({
@@ -86679,6 +87681,7 @@ var init_monitoring_feed_service = __esm({
     init_monitoring_coverage_service();
     init_monitoring_summary_service();
     init_configuration_item_grace_service();
+    init_sweep_scope();
     MONITORING_SNAPSHOT_MAX_AGE_MS = 60 * 6e4;
     MONITORING_SNAPSHOT_SWEEP_MAX_AGE_MS = 24 * 60 * 6e4;
   }
@@ -89590,6 +90593,7 @@ var init_ui_event_service = __esm({
       "systems/new",
       "systems/:systemId",
       "systems/:systemId/components",
+      "systems/:systemId/setup",
       "boundary",
       "blueprint",
       "plan",
@@ -89908,6 +90912,8 @@ var init_trust_center_service = __esm({
     init_cds_service();
     init_package_lifecycle_service();
     init_significant_change_service();
+    init_certification_service();
+    init_recurring_obligation_templates();
   }
 });
 
@@ -89955,6 +90961,14 @@ var init_scope_ssp_service = __esm({
   "packages/core/dist/services/scope-ssp-service.js"() {
     "use strict";
     init_asset_service();
+  }
+});
+
+// packages/core/dist/services/framework-determination-fold.js
+var init_framework_determination_fold = __esm({
+  "packages/core/dist/services/framework-determination-fold.js"() {
+    "use strict";
+    init_requirement_readiness_service();
   }
 });
 
@@ -90972,6 +91986,33 @@ var init_ci_untrusted_notice_service = __esm({
   }
 });
 
+// packages/core/dist/services/ci-oidc-trust-service.js
+var init_ci_oidc_trust_service = __esm({
+  "packages/core/dist/services/ci-oidc-trust-service.js"() {
+    "use strict";
+    init_audit_crypto2();
+  }
+});
+
+// packages/core/dist/services/ci-token-retention-service.js
+var init_ci_token_retention_service = __esm({
+  "packages/core/dist/services/ci-token-retention-service.js"() {
+    "use strict";
+    init_monitoring_retention_service();
+    init_sql_in();
+    init_sweep_scope();
+  }
+});
+
+// packages/core/dist/services/system-setup-state-service.js
+var CI_SIGN_IN_GRACE_MS;
+var init_system_setup_state_service = __esm({
+  "packages/core/dist/services/system-setup-state-service.js"() {
+    "use strict";
+    CI_SIGN_IN_GRACE_MS = 15 * 6e4;
+  }
+});
+
 // packages/core/dist/services/soc2-readiness-parity.js
 var init_soc2_readiness_parity = __esm({
   "packages/core/dist/services/soc2-readiness-parity.js"() {
@@ -91496,6 +92537,16 @@ var init_iga_api = __esm({
   }
 });
 
+// packages/core/dist/services/ny-openleg-api.js
+var init_ny_openleg_api = __esm({
+  "packages/core/dist/services/ny-openleg-api.js"() {
+    "use strict";
+    init_audit_crypto2();
+    init_fetch_rules();
+    init_statute_fetch_policy();
+  }
+});
+
 // packages/core/dist/services/legal-source-watch.js
 var init_legal_source_watch = __esm({
   "packages/core/dist/services/legal-source-watch.js"() {
@@ -91503,6 +92554,7 @@ var init_legal_source_watch = __esm({
     init_audit_crypto2();
     init_fetch_rules();
     init_iga_api();
+    init_ny_openleg_api();
     init_statute_fetch_policy();
   }
 });
@@ -91705,6 +92757,14 @@ var init_control_relevance_service = __esm({
   }
 });
 
+// packages/core/dist/services/campaign-promote-service.js
+var init_campaign_promote_service = __esm({
+  "packages/core/dist/services/campaign-promote-service.js"() {
+    "use strict";
+    init_law_sheet_service();
+  }
+});
+
 // packages/core/dist/services/control-evidence-decision-service.js
 var init_control_evidence_decision_service = __esm({
   "packages/core/dist/services/control-evidence-decision-service.js"() {
@@ -91838,7 +92898,7 @@ var init_personal_data_map = __esm({
       "assignments": { "policy": "by-id", "pk": ["assignment_id"], "workspace": true, "user": ["user_id", "assigned_by"] },
       "audit_events": { "policy": "audit", "pk": ["event_id"], "workspace": true, "user": ["actor_id"], "tracking": ["actor_ip_hash", "actor_ua"], "note": "Hash-chained and HMAC-signed (ADR-0014): never edited. actor_ua is coarse since #902; older rows stay as written (\xA74.3)." },
       "audit_firm_types": { "policy": "by-id", "pk": ["firm_type_id"], "workspace": false, "user": ["created_by", "authorized_by"] },
-      "audit_periods": { "policy": "by-id", "pk": ["period_id"], "workspace": true, "user": ["created_by_user_id"] },
+      "audit_periods": { "policy": "by-id", "pk": ["period_id"], "workspace": true, "user": ["created_by_user_id", "audit_started_by_user_id"] },
       "azure_consent_requests": { "policy": "by-id", "pk": ["request_id"], "title": "display_name", "workspace": true, "user": ["user_id"], "name": ["display_name"] },
       "azure_tenant_bindings": { "policy": "by-id", "pk": ["tenant_id"], "workspace": true, "user": ["bound_by"] },
       "baseline_members": { "policy": "by-id", "pk": ["member_id"], "workspace": false, "user": ["reviewer"] },
@@ -91882,13 +92942,14 @@ var init_personal_data_map = __esm({
       "certification_package_drafts": { "policy": "by-id", "pk": ["draft_id"], "title": "title", "workspace": true, "user": ["created_by"], "notPersonal": { "sign_by": "a date" } },
       "certification_package_kinds": { "policy": "by-id", "pk": ["value"], "title": "label", "workspace": false, "user": ["added_by"] },
       "certification_packages": { "policy": "signed", "pk": ["package_id"], "workspace": true, "user": ["created_by_user_id"] },
-      "certification_profiles": { "policy": "by-id", "pk": ["profile_id"], "workspace": true, "user": ["created_by_user_id"] },
+      "certification_profiles": { "policy": "by-id", "pk": ["profile_id"], "workspace": true, "user": ["created_by_user_id", "archived_by_user_id"] },
       "certification_timeframes": { "policy": "by-id", "pk": ["timeframe_id"], "workspace": false, "user": ["reviewer"] },
       "check_rule_references": { "policy": "global" },
       "check_rule_versions": { "policy": "by-id", "pk": ["rule_version_id"], "workspace": false, "user": ["reviewer", "withdrawn_by"] },
       "check_rules": { "policy": "global" },
       "ci_check_submissions": { "policy": "tenant" },
       "ci_identity_observations": { "policy": "by-id", "pk": ["observation_id"], "workspace": true, "user": ["dismissed_by"] },
+      "ci_oidc_exchanges": { "policy": "tenant" },
       "cloud_production_accounts": { "policy": "by-id", "pk": ["account_row_id"], "title": "label", "workspace": true, "user": ["declared_by", "updated_by"] },
       "cloud_target_mappings": { "policy": "global", "notPersonal": { "superseded_by": "id of the row that replaced this one, not a person" } },
       "cmmc_workpapers": { "policy": "by-id", "pk": ["cmmc_workpaper_id"], "workspace": true, "user": ["author_user_id", "reviewed_by_user_id"] },
@@ -92042,6 +93103,7 @@ var init_personal_data_map = __esm({
       "loss_outcome_kinds": { "policy": "by-id", "pk": ["value"], "title": "label", "workspace": false, "user": ["added_by"] },
       "marketplace_snapshots": { "policy": "global" },
       "memberships": { "policy": "account", "pk": ["membership_id"], "workspace": true, "user": ["user_id", "invited_by"] },
+      "mock_audit_runs": { "policy": "tenant" },
       "monitoring_binding_acceptances": { "policy": "by-id", "pk": ["acceptance_id"], "workspace": true, "user": ["owner_user_id", "accepted_by"] },
       "monitoring_bindings": { "policy": "by-id", "pk": ["binding_id"], "workspace": false, "user": ["owner_user_id", "accepted_by", "retired_by"] },
       "monitoring_daily_rollups": { "policy": "tenant" },
@@ -92078,6 +93140,7 @@ var init_personal_data_map = __esm({
       "population_items": { "policy": "tenant" },
       "populations": { "policy": "by-id", "pk": ["population_id"], "workspace": true, "user": ["created_by_user_id"] },
       "prime_share_link_access": { "policy": "tenant", "tracking": ["ip_hash"], "note": "Views of a prime share link by people who may have no account: an IP hash only." },
+      "setup_handoff_links": { "policy": "email-of-non-user", "pk": ["link_id"], "workspace": true, "user": ["created_by", "revoked_by"], "email": ["recipient_email"], "name": ["recipient_name"] },
       "prime_share_links": { "policy": "by-id", "pk": ["share_id"], "title": "label", "workspace": true, "user": ["created_by", "revoked_by"] },
       "privilege_release_items": { "policy": "tenant" },
       "privilege_releases": { "policy": "email-of-non-user", "pk": ["release_id"], "workspace": true, "user": ["released_by", "revoked_by"], "email": ["recipient_email"], "name": ["recipient_name"] },
@@ -92146,6 +93209,7 @@ var init_personal_data_map = __esm({
       "rules_snapshots": { "policy": "global" },
       "sample_item_results": { "policy": "by-id", "pk": ["result_id"], "workspace": true, "user": ["evaluated_by"] },
       "samples": { "policy": "by-id", "pk": ["sample_id"], "workspace": true, "user": ["created_by_user_id"] },
+      "scan_consents": { "policy": "by-id", "pk": ["consent_id"], "workspace": true, "user": ["granted_by_user_id", "revoked_by_user_id"] },
       "scan_run_collections": { "policy": "tenant" },
       "scan_runs": { "policy": "by-id", "pk": ["run_id"], "workspace": true, "user": ["started_by"] },
       "scenarios": { "policy": "by-id", "pk": ["value"], "title": "label", "workspace": false, "user": ["added_by"] },
@@ -92158,6 +93222,9 @@ var init_personal_data_map = __esm({
       "signature_routing": { "policy": "by-id", "pk": ["routing_id"], "workspace": true, "user": ["updated_by_user_id"] },
       "significant_changes": { "policy": "by-id", "pk": ["change_id"], "title": "title", "workspace": true, "user": ["verified_by", "created_by_user_id", "decided_by_user_id"] },
       "sigstore_trust_roots": { "policy": "by-id", "pk": ["trust_root_id"], "workspace": true, "user": ["created_by_user_id", "revoked_by_user_id"] },
+      "site_claims": { "policy": "by-id", "pk": ["claim_id"], "workspace": true, "user": ["created_by_user_id", "verified_by_user_id"] },
+      "site_scan_pages": { "policy": "tenant" },
+      "site_scans": { "policy": "by-id", "pk": ["scan_id"], "workspace": true, "user": ["requested_by_user_id"] },
       "soa_entries": { "policy": "tenant" },
       "soa_versions": { "policy": "by-id", "pk": ["soa_version_id"], "workspace": true, "user": ["authored_by", "approved_by", "withdrawn_by"] },
       "soc2_reports": { "policy": "by-id", "pk": ["report_id"], "workspace": true, "user": ["recorded_by"], "notPersonal": { "superseded_by": "id of the row that replaced this one, not a person" } },
@@ -92186,8 +93253,11 @@ var init_personal_data_map = __esm({
       "supplier_grants": { "policy": "by-id", "pk": ["grant_id"], "workspace": false, "user": ["granted_by_user_id", "revoked_by_user_id"] },
       "supplier_portfolio": { "policy": "by-id", "pk": ["portfolio_entry_id"], "workspace": true, "user": ["created_by_user_id"] },
       "supplier_score_history": { "policy": "tenant" },
+      "system_ci_trusts": { "policy": "by-id", "pk": ["trust_id"], "title": "repository", "workspace": true, "user": ["created_by", "revoked_by"] },
       "use_case_components": { "policy": "by-id", "pk": ["link_id"], "workspace": true, "user": ["linked_by", "ended_by"] },
       "element_control_scope": { "policy": "by-id", "pk": ["decision_id"], "workspace": true, "user": ["decided_by"] },
+      "webauthn_challenges": { "policy": "personal-state", "pk": ["challenge_id"], "workspace": true, "user": ["user_id"] },
+      "webauthn_credentials": { "policy": "personal-state", "pk": ["workspace_id", "credential_id"], "title": "name", "workspace": true, "user": ["user_id"] },
       "workspace_controls": { "policy": "by-id", "pk": ["control_id"], "workspace": true, "user": ["created_by", "retired_by"] },
       "risk_area_control_links": { "policy": "by-id", "pk": ["link_id"], "workspace": true, "user": ["linked_by", "ended_by"] },
       "workspace_control_results": { "policy": "by-id", "pk": ["result_id"], "workspace": true, "user": ["recorded_by"] },
@@ -92195,6 +93265,7 @@ var init_personal_data_map = __esm({
       "found_item_snoozes": { "policy": "by-id", "pk": ["workspace_id", "item_key"], "workspace": true, "user": ["owner_user_id", "set_by_user_id"] },
       "as_of_bundles": { "policy": "signed", "pk": ["bundle_id"], "workspace": true, "user": ["signed_by"] },
       "ai_incident_revisions": { "policy": "by-id", "pk": ["revision_id"], "workspace": true, "user": ["revised_by"] },
+      "referral_invites": { "policy": "by-id", "pk": ["referral_id"], "workspace": true, "user": ["created_by"] },
       "system_ai_resource_dismissals": { "policy": "by-id", "pk": ["workspace_id", "system_id", "resource_id"], "workspace": true, "user": ["dismissed_by_user_id"] },
       "system_connections": { "policy": "by-id", "pk": ["link_id"], "workspace": true, "user": ["linked_by_user_id", "ended_by_user_id"] },
       "system_control_states": { "policy": "by-id", "pk": ["id"], "workspace": true, "user": ["policy_accepted_by", "owner_user_id", "na_set_by"] },
@@ -92321,6 +93392,8 @@ var init_control_detail_service = __esm({
     init_loss_estimate_service();
     init_control_worth_view_service();
     init_requirement_readiness_service();
+    init_control_document_evidence_service();
+    init_control_spec_service();
     init_read_pool();
     init_sql_in();
   }
@@ -92330,6 +93403,35 @@ var init_control_detail_service = __esm({
 var init_duties_export_service = __esm({
   "packages/core/dist/services/duties-export-service.js"() {
     "use strict";
+  }
+});
+
+// packages/core/dist/services/empty-duties-reason-service.js
+var CODE_NAMES;
+var init_empty_duties_reason_service = __esm({
+  "packages/core/dist/services/empty-duties-reason-service.js"() {
+    "use strict";
+    init_jurisdiction_applicability_service();
+    init_jurisdiction_codes();
+    init_system_applicability_service();
+    init_scope_defaults_service();
+    init_duties_export_service();
+    CODE_NAMES = (() => {
+      const m = /* @__PURE__ */ new Map();
+      for (const [name, code2] of Object.entries(US_STATE_TO_CODE))
+        m.set(code2, name);
+      for (const [name, code2] of Object.entries(COUNTRY_TO_CODE))
+        if (!m.has(code2))
+          m.set(code2, name);
+      for (const [name, code2] of Object.entries(GROUP_TO_CODE))
+        if (!m.has(code2))
+          m.set(code2, name);
+      m.set("EU", "the EU");
+      m.set("US", "the US");
+      m.set("GB", "the UK");
+      m.set("UK", "the UK");
+      return m;
+    })();
   }
 });
 
@@ -92359,6 +93461,74 @@ var init_facts_export_service = __esm({
     init_duties_export_service();
     init_jurisdiction_applicability_service();
     init_system_applicability_service();
+  }
+});
+
+// packages/core/dist/services/primary-program-service.js
+var init_primary_program_service = __esm({
+  "packages/core/dist/services/primary-program-service.js"() {
+    "use strict";
+    init_sql_dialect2();
+  }
+});
+
+// packages/core/dist/services/site-scan-detectors.js
+var SITE_SCAN_AGENT_TOKEN, SITE_SCAN_USER_AGENT, AI_CATEGORIES, AI_VENDOR_DOMAINS;
+var init_site_scan_detectors = __esm({
+  "packages/core/dist/services/site-scan-detectors.js"() {
+    "use strict";
+    init_providers2();
+    SITE_SCAN_AGENT_TOKEN = "GaCProSiteCheck";
+    SITE_SCAN_USER_AGENT = `Mozilla/5.0 (compatible; ${SITE_SCAN_AGENT_TOKEN}/1.0; +https://gacpro.io/site-check)`;
+    AI_CATEGORIES = /* @__PURE__ */ new Set(["model_provider", "ai_app", "ai_gateway"]);
+    AI_VENDOR_DOMAINS = PROVIDERS2.filter((p) => AI_CATEGORIES.has(p.category)).flatMap((p) => p.aliases.filter((a) => a.kind === "domain").map((a) => ({ domain: a.value.toLowerCase(), key: p.key, name: p.name })));
+  }
+});
+
+// packages/core/dist/services/site-claim-service.js
+var init_site_claim_service = __esm({
+  "packages/core/dist/services/site-claim-service.js"() {
+    "use strict";
+    init_email_domain();
+    init_site_scan_detectors();
+    init_webhook_url_guard();
+  }
+});
+
+// packages/core/dist/services/site-scan-service.js
+var init_site_scan_service = __esm({
+  "packages/core/dist/services/site-scan-service.js"() {
+    "use strict";
+    init_finding_service();
+    init_site_scan_detectors();
+    init_webhook_url_guard();
+  }
+});
+
+// packages/core/dist/services/scan-consent-service.js
+var init_scan_consent_service = __esm({
+  "packages/core/dist/services/scan-consent-service.js"() {
+    "use strict";
+  }
+});
+
+// packages/core/dist/services/setup-handoff-service.js
+var HANDOFF_TTL_MS, HANDOFF_MERGE_WINDOW_MS;
+var init_setup_handoff_service = __esm({
+  "packages/core/dist/services/setup-handoff-service.js"() {
+    "use strict";
+    init_audit_crypto2();
+    HANDOFF_TTL_MS = 7 * 24 * 60 * 6e4;
+    HANDOFF_MERGE_WINDOW_MS = 90 * 24 * 60 * 6e4;
+  }
+});
+
+// packages/core/dist/services/acceptance-renewal-signing.js
+var init_acceptance_renewal_signing = __esm({
+  "packages/core/dist/services/acceptance-renewal-signing.js"() {
+    "use strict";
+    init_acceptance_service();
+    init_signature_request_service();
   }
 });
 
@@ -92665,6 +93835,7 @@ var init_services = __esm({
     init_monitoring_new_since_service();
     init_fulfillment_gap_service();
     init_fulfillment_brief_service();
+    init_fulfillment_brief_text();
     init_gap_finding_service();
     init_webhook_delivery_service();
     init_webhook_url_guard();
@@ -92774,6 +93945,7 @@ var init_services = __esm({
     init_fedramp_ksi_service();
     init_fedramp_clocks_service();
     init_objective_readiness_service();
+    init_framework_determination_fold();
     init_determination_service();
     init_govramp_program_rules();
     init_govramp_snapshot_service();
@@ -92797,6 +93969,8 @@ var init_services = __esm({
     init_component_export_service();
     init_prime_share_link_service();
     init_signature_request_service();
+    init_passkey_service();
+    init_webauthn_verify();
     init_framework_requirement_service();
     init_customer_collector_service();
     init_customer_collector_service();
@@ -92874,6 +94048,9 @@ var init_services = __esm({
     init_ci_policy_gate();
     init_ci_identity_observation_service();
     init_ci_untrusted_notice_service();
+    init_ci_oidc_trust_service();
+    init_ci_token_retention_service();
+    init_system_setup_state_service();
     init_proposal_concurrency();
     init_discovery_trigger_service();
     init_customer_environment_service();
@@ -92926,6 +94103,7 @@ var init_services = __esm({
     init_research_campaign_filing();
     init_legal_source_watch();
     init_iga_api();
+    init_ny_openleg_api();
     init_docket_watch();
     init_dpa_parent_law();
     init_legal_session_sweeps();
@@ -92952,6 +94130,7 @@ var init_services = __esm({
     init_law_intake_service();
     init_legislation_resolver();
     init_control_merge();
+    init_campaign_promote_service();
     init_law_sheet_service();
     init_control_evidence_decision_service();
     init_evidence_suggestion_service();
@@ -92969,9 +94148,17 @@ var init_services = __esm({
     init_risk_area_grouping();
     init_control_detail_service();
     init_duties_export_service();
+    init_empty_duties_reason_service();
     init_incidents_export_service();
     init_scope_history_service();
     init_facts_export_service();
+    init_primary_program_service();
+    init_site_scan_detectors();
+    init_site_claim_service();
+    init_site_scan_service();
+    init_scan_consent_service();
+    init_setup_handoff_service();
+    init_acceptance_renewal_signing();
   }
 });
 
@@ -93070,7 +94257,9 @@ var init_env_requirements = __esm({
     };
     OPTIONAL_PLATFORM_ENV = [
       { requirement: req2("CONNECTOR_EVENT_KEY", "secret"), effect: "Provider webhooks (event re-pulls) are off; scheduled reads still run." },
-      { requirement: req2("BOM_REDACTION_SALT", "secret"), effect: "GitHub SBOM redaction uses the built-in salt." }
+      { requirement: req2("BOM_REDACTION_SALT", "secret"), effect: "GitHub SBOM redaction uses the built-in salt." },
+      // BL-235: signs the App JWT for `GET /app` (the BL-86 slug / client id check and BL-202's App permissions).
+      { requirement: req2("GITHUB_APP_PRIVATE_KEY", "secret"), effect: "The GitHub App identity check is skipped (logged no_app_key); connect still works." }
     ];
     RUNNER_BINDING = {
       posture: req2("POSTURE_COLLECTOR", "binding"),
@@ -93320,11 +94509,16 @@ var init_customer_api_contract = __esm({
 });
 
 // packages/core/dist/services/gac-workflow-service.js
+var GITLAB_CI_PATH2, GITLAB_CI_INCLUDE2;
 var init_gac_workflow_service2 = __esm({
   "packages/core/dist/services/gac-workflow-service.js"() {
     "use strict";
     init_trust_generated2();
     init_distribution2();
+    GITLAB_CI_PATH2 = ".gitlab/gacpro-ci.yml";
+    GITLAB_CI_INCLUDE2 = `include:
+  - local: ${GITLAB_CI_PATH2}
+`;
   }
 });
 
@@ -93606,6 +94800,7 @@ var init_dist7 = __esm({
     init_intake_enums();
     init_case_law_vocab();
     init_ai_collector2();
+    init_guardrail_strength();
     init_aws_action_classifier();
     init_observed_agent_authority_service();
     init_cloud_resources2();
@@ -93650,6 +94845,162 @@ var init_dist7 = __esm({
   }
 });
 
+// packages/gac-action/src/kill-switch-record.ts
+var kill_switch_record_exports = {};
+__export(kill_switch_record_exports, {
+  KILL_SWITCH_TOKEN_PURPOSE: () => KILL_SWITCH_TOKEN_PURPOSE,
+  KILL_SWITCH_USAGE: () => KILL_SWITCH_USAGE,
+  parseKillSwitchRecord: () => parseKillSwitchRecord,
+  runKillSwitchRecordCli: () => runKillSwitchRecordCli
+});
+import { readFile as readFile15 } from "node:fs/promises";
+function parseKillSwitchRecord(text7, systemId) {
+  let v;
+  try {
+    v = JSON.parse(text7);
+  } catch {
+    return { ok: false, reason: "the record is not JSON" };
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { ok: false, reason: "the record is not a JSON object" };
+  const r = v;
+  const extra = Object.keys(r).filter((k) => !RECORD_KEYS.has(k));
+  if (extra.length) return { ok: false, reason: `the record has fields outside the kit's record (${extra.slice(0, 5).join(", ")})` };
+  if (r.kind !== "ci_test") return { ok: false, reason: "the record is not a CI kill-switch test (kind must be ci_test)" };
+  if (r.system_id !== systemId) return { ok: false, reason: `the record is for another system (${String(r.system_id ?? "none").slice(0, 80)}), not ${systemId}` };
+  if (r.result !== "pass" && r.result !== "fail") return { ok: false, reason: "the record has no pass or fail result" };
+  if (typeof r.containment_sha256 !== "string" || !SHA_RE2.test(r.containment_sha256)) {
+    return { ok: false, reason: "the record has no containment fingerprint (containment_sha256); run the kit\u2019s kill-switch plan again" };
+  }
+  if (typeof r.tested_at !== "string" || !DATE_RE4.test(r.tested_at)) return { ok: false, reason: "the record has no test date (tested_at)" };
+  const secs = r.time_to_halt_seconds;
+  if (secs != null && (typeof secs !== "number" || !Number.isSafeInteger(secs) || secs < 0 || secs > 86400)) {
+    return { ok: false, reason: "time_to_halt_seconds must be a whole number of seconds" };
+  }
+  const scope = typeof r.scope === "string" && r.scope.trim() ? r.scope.trim().slice(0, 500) : "test_environment";
+  return { ok: true, body: { result: r.result, tested_at: r.tested_at, time_to_halt_seconds: secs ?? null, scope, containment_sha256: r.containment_sha256 } };
+}
+async function runKillSwitchRecordCli(argv, o = {}) {
+  const log = o.log ?? ((s) => console.log(s));
+  const err = withNext(o.err ?? ((s) => console.error(s)));
+  const env = o.env ?? process.env;
+  const cwd = o.cwd ?? process.cwd();
+  const doFetch = o.fetch ?? globalThis.fetch;
+  const opts = {};
+  const flags = /* @__PURE__ */ new Set();
+  let file2;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--dry-run" || a === "--json") {
+      flags.add(a);
+      continue;
+    }
+    if (a.startsWith("--")) {
+      if (i + 1 < argv.length) opts[a.slice(2)] = argv[++i];
+      continue;
+    }
+    if (!file2) file2 = a;
+  }
+  if (!file2) {
+    err(`Error: name the kit's kill-switch test record. ${KILL_SWITCH_USAGE}`);
+    return 2;
+  }
+  const json3 = flags.has("--json");
+  let cfg = {};
+  try {
+    cfg = JSON.parse(await readFile15(gacFileForRead(cwd, "config.json"), "utf8"));
+  } catch {
+    cfg = {};
+  }
+  const systemId = opts.system || envVar("SYSTEM_ID", env) || (typeof cfg.system_id === "string" ? cfg.system_id : void 0);
+  if (!systemId) {
+    err("Error: no system id. Run gac init first, or pass --system <id> (or set GACPRO_SYSTEM_ID).");
+    return 2;
+  }
+  let text7;
+  try {
+    const buf = await readFile15(file2);
+    if (buf.byteLength > MAX_BYTES) {
+      err("Error: that file is too large to be a kill-switch test record. Nothing was sent.");
+      return 1;
+    }
+    text7 = buf.toString("utf8");
+  } catch {
+    err(`Error: could not read ${file2}. Nothing was sent.`);
+    return 1;
+  }
+  const parsed = parseKillSwitchRecord(text7, systemId);
+  if (!parsed.ok) {
+    err(`Error: ${parsed.reason}. Nothing was sent.`);
+    return 1;
+  }
+  const runUrl = ciRunUrl(env);
+  const body = { ...parsed.body, ...runUrl ? { ci_run_ref: runUrl.slice(0, 500) } : {} };
+  if (flags.has("--dry-run")) {
+    log(json3 ? JSON.stringify({ system_id: systemId, record: body }, null, 2) : `A ${body.result === "pass" ? "passing" : "failing"} kill-switch test from ${body.tested_at} to record for system ${systemId}.
+Dry run: nothing was sent.`);
+    return 0;
+  }
+  const resolved = resolveOrigin({ flag: opts["base-url"], env, repoConfigBaseUrl: cfg.base_url });
+  if (!resolved.ok) {
+    err(`Error: ${resolved.reason}.`);
+    return 2;
+  }
+  for (const w of resolved.warnings) err(w);
+  const token2 = envVar("TOKEN", env) ?? "";
+  if (!token2) {
+    err(`Error: GACPRO_TOKEN is not set. Create a "${KILL_SWITCH_TOKEN_PURPOSE}" token for this system in Settings \u2192 API tokens.`);
+    return 2;
+  }
+  let res3;
+  try {
+    res3 = await doFetch(`${resolved.origin}/api/ci/systems/${encodeURIComponent(systemId)}/kill-switch-tests`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token2}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+  } catch {
+    err(`Error: could not reach ${resolved.origin}. Nothing was recorded.`);
+    return 1;
+  }
+  const out = await res3.json().catch(() => null);
+  if (res3.status === 201) {
+    const as4 = out?.as4 ?? {};
+    log(json3 ? JSON.stringify({ test_id: out?.test_id ?? null, result: out?.result ?? body.result, as4 }, null, 2) : `Recorded: a ${body.result === "pass" ? "passing" : "failing"} kill-switch test from ${body.tested_at}. Kill switch control (AS-4): ${String(as4.status ?? "unknown")}. Now send the kit's evidence rows (gac evidence submit).`);
+    return 0;
+  }
+  const code2 = String(out?.error ?? "");
+  const why = res3.status === 404 ? `this token can't record kill-switch tests for system ${systemId}; create a "${KILL_SWITCH_TOKEN_PURPOSE}" token for it` : res3.status === 401 ? "the token was rejected (revoked, expired or mistyped)" : code2 === "containment_changed" ? "the kill switch changed in GaCPro since this test. Run the kit\u2019s kill-switch plan and test again" : code2 === "no_kill_switch_declared" ? "this system has no approved kill switch in GaCPro. Declare it on the system\u2019s agent authority first" : res3.status === 422 ? `GaCPro refused the record: ${(Array.isArray(out?.detail) ? out.detail.join("; ") : String(out?.detail ?? code2)).slice(0, 200)}` : `GaCPro answered HTTP ${res3.status}`;
+  err(`Error: ${why}. Nothing was recorded.`);
+  return 1;
+}
+var KILL_SWITCH_TOKEN_PURPOSE, RECORD_KEYS, MAX_BYTES, SHA_RE2, DATE_RE4, KILL_SWITCH_USAGE;
+var init_kill_switch_record = __esm({
+  "packages/gac-action/src/kill-switch-record.ts"() {
+    "use strict";
+    init_env();
+    init_setup();
+    init_origin();
+    init_sign_output();
+    KILL_SWITCH_TOKEN_PURPOSE = "CI governance check";
+    RECORD_KEYS = /* @__PURE__ */ new Set([
+      "id",
+      "kind",
+      "system_id",
+      "authority_version",
+      "containment_sha256",
+      "tested_at",
+      "result",
+      "time_to_halt_seconds",
+      "time_to_halt_target_seconds",
+      "scope"
+    ]);
+    MAX_BYTES = 16 * 1024;
+    SHA_RE2 = /^[0-9a-f]{64}$/;
+    DATE_RE4 = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+    KILL_SWITCH_USAGE = "Usage: gac evidence kill-switch <kill-switch-test.json> [--system <id>] [--base-url <url>] [--dry-run] [--json]";
+  }
+});
+
 // packages/gac-action/src/evidence.ts
 var evidence_exports = {};
 __export(evidence_exports, {
@@ -93657,9 +95008,9 @@ __export(evidence_exports, {
   runEvidenceCli: () => runEvidenceCli,
   submitEvidence: () => submitEvidence
 });
-import { readFile as readFile15 } from "node:fs/promises";
+import { readFile as readFile16 } from "node:fs/promises";
 async function submitEvidence(i) {
-  if (Buffer.byteLength(i.body, "utf8") > MAX_BYTES) {
+  if (Buffer.byteLength(i.body, "utf8") > MAX_BYTES2) {
     return { ok: false, stage: "local", status: null, reason: "the outbox is over the 5 MiB limit; submit it in parts. Nothing was sent" };
   }
   const parsed = parseBrickEvidence(i.body, i.systemId);
@@ -93694,17 +95045,22 @@ async function submitEvidence(i) {
     const refused = Array.isArray(out?.refused) ? out.refused.map((r) => ({ id: String(r.id ?? ""), reason: String(r.reason ?? "") })) : [];
     return { ok: true, dry_run: false, system_id: i.systemId, checks_written: Number(out?.checks_written ?? 0), duplicates: Number(out?.duplicates ?? 0), refused };
   }
-  const why = res3.status === 404 ? `this token can't submit evidence for system ${i.systemId}; create a "CI gate" token for it` : res3.status === 401 ? "the token was rejected (revoked, expired or mistyped)" : res3.status === 413 ? "the outbox is over the size limit; submit it in parts" : res3.status === 422 ? `GaCPro refused the outbox: ${String(out?.reason ?? out?.error ?? "").slice(0, 200)}` : `GaCPro answered HTTP ${res3.status}`;
+  const why = res3.status === 404 ? `this token can't submit evidence for system ${i.systemId}; create a "CI governance check" token for it` : res3.status === 401 ? "the token was rejected (revoked, expired or mistyped)" : res3.status === 413 ? "the outbox is over the size limit; submit it in parts" : res3.status === 422 ? `GaCPro refused the outbox: ${String(out?.reason ?? out?.error ?? "").slice(0, 200)}` : `GaCPro answered HTTP ${res3.status}`;
   return { ok: false, stage: "server", status: res3.status, reason: why };
 }
 async function runEvidenceCli(argv, o = {}) {
   const log = o.log ?? ((s) => console.log(s));
-  const err = o.err ?? ((s) => console.error(s));
+  const err = withNext(o.err ?? ((s) => console.error(s)));
   const env = o.env ?? process.env;
   const cwd = o.cwd ?? process.cwd();
   const [sub, ...rest] = argv;
+  if (sub === "kill-switch") {
+    const { runKillSwitchRecordCli: runKillSwitchRecordCli2 } = await Promise.resolve().then(() => (init_kill_switch_record(), kill_switch_record_exports));
+    return runKillSwitchRecordCli2(rest, { log, err, env, cwd, ...o.fetch ? { fetch: o.fetch } : {} });
+  }
   if (sub !== "submit") {
     err("Usage: gac evidence submit <outbox.jsonl> [--system <id>] [--base-url <url>] [--dry-run] [--json]");
+    err("       gac evidence kill-switch <kill-switch-test.json> [--system <id>] [--base-url <url>] [--dry-run] [--json]");
     return 2;
   }
   const opts = {};
@@ -93728,7 +95084,7 @@ async function runEvidenceCli(argv, o = {}) {
   }
   let cfg = {};
   try {
-    cfg = JSON.parse(await readFile15(gacFileForRead(cwd, "config.json"), "utf8"));
+    cfg = JSON.parse(await readFile16(gacFileForRead(cwd, "config.json"), "utf8"));
   } catch {
     cfg = {};
   }
@@ -93739,8 +95095,8 @@ async function runEvidenceCli(argv, o = {}) {
   }
   let body;
   try {
-    const buf = await readFile15(file2);
-    if (buf.byteLength > MAX_BYTES) {
+    const buf = await readFile16(file2);
+    if (buf.byteLength > MAX_BYTES2) {
       err("Error: the outbox is over the 5 MiB limit; submit it in parts. Nothing was sent.");
       return 1;
     }
@@ -93763,7 +95119,7 @@ async function runEvidenceCli(argv, o = {}) {
     origin = resolved.origin;
     token2 = envVar("TOKEN", env) ?? "";
     if (!token2) {
-      err('Error: GACPRO_TOKEN is not set. Create a "CI gate" token for this system in Settings \u2192 API tokens.');
+      err('Error: GACPRO_TOKEN is not set. Create a "CI governance check" token for this system in Settings \u2192 API tokens.');
       return 2;
     }
   }
@@ -93791,18 +95147,22 @@ Dry run: nothing was sent.`);
     return 0;
   }
   log(json3 ? JSON.stringify({ checks_written: r.checks_written, duplicates: r.duplicates, refused: r.refused }, null, 2) : `Submitted: ${r.checks_written} new, ${r.duplicates} already recorded${r.refused.length ? `, ${r.refused.length} refused (${r.refused.map((x) => `${x.id}: ${x.reason}`).slice(0, 5).join("; ")})` : ""}. GaCPro decides each control from these results.`);
+  if (!json3 && r.refused.some((x) => x.reason === "no_kill_switch_record")) {
+    err("Kill-switch passes were refused: GaCPro has no passing CI kill-switch test of the current kill switch from the last 90 days. Upload the kit\u2019s kill-switch test record first (gac evidence kill-switch <kill-switch-test.json>), then send these rows again.");
+  }
   return r.refused.length ? 1 : 0;
 }
-var BRICK_EVIDENCE_FORMAT, MAX_BYTES;
+var BRICK_EVIDENCE_FORMAT, MAX_BYTES2;
 var init_evidence = __esm({
   "packages/gac-action/src/evidence.ts"() {
     "use strict";
     init_dist7();
     init_env();
+    init_setup();
     init_origin();
     init_sign_output();
     BRICK_EVIDENCE_FORMAT = { sourceFormat: "brick_evidence", tool: "gac", checkKey: "brick-evidence" };
-    MAX_BYTES = 5 * 1024 * 1024;
+    MAX_BYTES2 = 5 * 1024 * 1024;
   }
 });
 
@@ -93816,6 +95176,7 @@ __export(mcp_exports, {
   MCP_TOOLS_V2: () => MCP_TOOLS_V2,
   MCP_TOOLS_V3: () => MCP_TOOLS_V3,
   McpServer: () => McpServer,
+  TOOL_TOKEN_PURPOSES: () => TOOL_TOKEN_PURPOSES,
   defaultMcpDeps: () => defaultMcpDeps,
   isProductionBase: () => isProductionBase,
   mcpHelp: () => mcpHelp,
@@ -93824,16 +95185,16 @@ __export(mcp_exports, {
   validateToolArgs: () => validateToolArgs
 });
 import { createInterface as createInterface2 } from "node:readline";
-import { readFileSync as readFileSync2 } from "node:fs";
-import { realpathSync, statSync } from "node:fs";
-import { isAbsolute as isAbsolute4, relative as relative3, resolve as resolvePath } from "node:path";
+import { readFileSync as readFileSync3 } from "node:fs";
+import { realpathSync, statSync as statSync2 } from "node:fs";
+import { isAbsolute as isAbsolute4, relative as relative4, resolve as resolvePath } from "node:path";
 function defaultMcpDeps(env = process.env, cwd = process.cwd()) {
   return { env, cwd, fetch: globalThis.fetch, run: defaultRunner(env), now: () => /* @__PURE__ */ new Date(), doctorDeps: defaultDoctorDeps(env) };
 }
 function baseUrlOf(deps) {
   let fromCfg;
   try {
-    fromCfg = JSON.parse(readFileSync2(gacFileForRead(deps.cwd, "config.json"), "utf8")).base_url;
+    fromCfg = JSON.parse(readFileSync3(gacFileForRead(deps.cwd, "config.json"), "utf8")).base_url;
   } catch {
   }
   const r = resolveOrigin({ env: deps.env, repoConfigBaseUrl: fromCfg });
@@ -93854,12 +95215,12 @@ function readOutboxInCheckout(cwd, path2) {
   } catch {
     throw new ToolError(`${path2} was not found in this checkout. Nothing was sent.`);
   }
-  const rel = relative3(root, real);
+  const rel = relative4(root, real);
   if (!rel || rel.startsWith("..") || isAbsolute4(rel)) throw new ToolError(`${path2} is outside this checkout; submit_evidence only sends an outbox from the repository. Nothing was sent.`);
-  const st = statSync(real);
+  const st = statSync2(real);
   if (!st.isFile()) throw new ToolError(`${path2} is not a file. Nothing was sent.`);
   if (st.size > 5 * 1024 * 1024) throw new ToolError("the outbox is over the 5 MiB limit; submit it in parts. Nothing was sent.");
-  return readFileSync2(real, "utf8");
+  return readFileSync3(real, "utf8");
 }
 function validateToolArgs(name, schema2, args) {
   for (const k of Object.keys(args)) if (!Object.prototype.hasOwnProperty.call(schema2.properties, k)) throw new ToolError(`Unknown argument ${k} for ${name}.`);
@@ -93916,7 +95277,20 @@ async function serveMcp(deps, input2 = process.stdin, output2 = process.stdout) 
 function mcpHelp(trust = GACPRO_TRUST) {
   const v = gacCliVerifiedInstall(GAC_CLI_MCP_DIR, trust);
   const install = v ? ["Install and check it once:", ...v.steps.map((l) => `  ${l}`), `Add it to Claude Code: claude mcp add -s user gacpro -- ${v.run("mcp")}`] : ["GaCPro has not published a pinned CLI version yet; Setup in GaCPro shows the exact lines once it has."];
-  return [`gac mcp \u2014 GaCPro MCP server over stdio (${MCP_CONTRACT}).`, ...install, 'Needs GACPRO_TOKEN (a "Coding agent setup" token) in the environment.', ""].join("\n");
+  const byPurpose = /* @__PURE__ */ new Map();
+  for (const t of MCP_TOOLS2) {
+    const pur = TOOL_TOKEN_PURPOSES[t.name];
+    if (pur) byPurpose.set(pur, [...byPurpose.get(pur) ?? [], t.name]);
+  }
+  const map2 = [...byPurpose].map(([pur, tools]) => `  "${pur}": ${tools.join(", ")}`);
+  return [
+    `gac mcp \u2014 GaCPro MCP server over stdio (${MCP_CONTRACT}).`,
+    ...install,
+    "Needs GACPRO_TOKEN in the environment. Each tool needs a token with its purpose (Settings \u2192 API tokens):",
+    ...map2,
+    "doctor needs no token. One server reads one token, so run one gac mcp per purpose you use.",
+    ""
+  ].join("\n");
 }
 async function runMcpCli(argv) {
   if (argv.includes("--help")) {
@@ -93931,7 +95305,7 @@ async function runMcpCli(argv) {
   await serveMcp(defaultMcpDeps());
   return 0;
 }
-var MCP_CONTRACT, MCP_PROTOCOL_VERSIONS, MAX_LINE, SUBJECT_SCHEMA, CODE_SCHEMA, CONTROL_ID_SCHEMA, GAP_KEY_SCHEMA, MCP_TOOLS_V1, MCP_TOOLS_V2, MCP_TOOLS_V3, MCP_TOOLS2, ToolError, originWarned, McpServer;
+var MCP_CONTRACT, MCP_PROTOCOL_VERSIONS, MAX_LINE, SUBJECT_SCHEMA, CODE_SCHEMA, CONTROL_ID_SCHEMA, GAP_KEY_SCHEMA, MCP_TOOLS_V1, MCP_TOOLS_V2, MCP_TOOLS_V3, MCP_TOOLS2, ToolError, originWarned, McpServer, TOOL_TOKEN_PURPOSES;
 var init_mcp = __esm({
   "packages/gac-action/src/mcp.ts"() {
     "use strict";
@@ -94121,13 +95495,15 @@ var init_mcp = __esm({
         out = scrubSecrets(out);
         return out;
       }
-      requireToken() {
+      /** Cord 2026-12-07 (V124-3-4 panel): a missing token names the purpose THIS tool needs (TOOL_TOKEN_PURPOSES). */
+      requireToken(tool) {
         const token2 = this.token();
-        if (!token2) throw new ToolError('GACPRO_TOKEN is not set. Create a "Coding agent setup" token in GaCPro (Settings \u2192 API tokens) and set it in the environment that starts gac mcp.');
+        const purpose = TOOL_TOKEN_PURPOSES[tool] ?? "Coding agent setup";
+        if (!token2) throw new ToolError(`GACPRO_TOKEN is not set. ${tool} needs a "${purpose}" token: create one in GaCPro (Settings \u2192 API tokens) and set it in the environment that starts gac mcp.`);
         return token2;
       }
-      async feed() {
-        const r = await fetchEnablers({ baseUrl: baseUrlOf(this.deps), token: this.requireToken(), fetch: this.deps.fetch });
+      async feed(tool = "list_enablers") {
+        const r = await fetchEnablers({ baseUrl: baseUrlOf(this.deps), token: this.requireToken(tool), fetch: this.deps.fetch });
         if (!r.ok) throw new ToolError(`Could not read the setup steps: ${r.reason}.`);
         return r;
       }
@@ -94215,14 +95591,14 @@ var init_mcp = __esm({
           const e = await this.find(args.code, args.subject_key);
           const r = await applyEnabler({ enabler: e, repo: typeof args.repo === "string" ? args.repo : null, cwd: this.deps.cwd, baseUrl, production, actionRefOverride, run: this.deps.run, now: this.deps.now() });
           if (r.status === "pr_opened" && r.pr_url) {
-            const rep = await reportEnablerPr({ baseUrl, token: this.requireToken(), fetch: this.deps.fetch, code: e.code, subjectKey: e.subject_key, prUrl: r.pr_url, repo: r.repo, branch: r.branch });
+            const rep = await reportEnablerPr({ baseUrl, token: this.requireToken(name), fetch: this.deps.fetch, code: e.code, subjectKey: e.subject_key, prUrl: r.pr_url, repo: r.repo, branch: r.branch });
             r.notes.push(rep.note);
             return { contract: MCP_CONTRACT, ...r, pr_reported: rep.reported };
           }
           return { contract: MCP_CONTRACT, ...r };
         }
         if (name === "list_gaps") {
-          const feed = await this.feed();
+          const feed = await this.feed("list_gaps");
           if (!feed.gaps_included) {
             throw new ToolError('This feed carries no gaps: either the token lacks the gaps:read scope (create a "Gap fulfillment" token in Settings \u2192 API tokens) or this GaCPro server predates gap fulfillment. The setup steps (list_enablers) still work.');
           }
@@ -94246,13 +95622,13 @@ var init_mcp = __esm({
           };
         }
         if (name === "explain_gap") {
-          const r = await fetchGapBrief({ baseUrl, token: this.requireToken(), gapKey: String(args.gap_key), fetch: this.deps.fetch });
+          const r = await fetchGapBrief({ baseUrl, token: this.requireToken(name), gapKey: String(args.gap_key), fetch: this.deps.fetch });
           if (!r.ok) throw new ToolError(`Could not read the gap's brief: ${r.reason}.`);
           const guide = r.brief.control_guide ?? null;
           return { contract: MCP_CONTRACT, gap: r.gap, brief: r.brief, control_guide: guide, sources: r.sources };
         }
         if (name === "explain_control") {
-          const r = await fetchControlExplain({ baseUrl, token: this.requireToken(), controlId: String(args.control_id), fetch: this.deps.fetch });
+          const r = await fetchControlExplain({ baseUrl, token: this.requireToken(name), controlId: String(args.control_id), fetch: this.deps.fetch });
           if (!r.ok) throw new ToolError(`Could not explain the control: ${r.reason}.`);
           return { contract: MCP_CONTRACT, control: r.control, guide: r.guide, sources: r.sources, checks: r.checks };
         }
@@ -94260,7 +95636,7 @@ var init_mcp = __esm({
           let systemId = typeof args.system === "string" ? args.system : null;
           if (!systemId) systemId = (await loadConfig(this.deps.cwd).catch(() => null))?.system_id ?? null;
           if (!systemId) throw new ToolError('Name a system (system: "<id>"), or run gac init in this checkout so .gacpro/config.json names one.');
-          const r = await fetchDuties({ baseUrl, token: this.requireToken(), systemId, fetch: this.deps.fetch });
+          const r = await fetchDuties({ baseUrl, token: this.requireToken(name), systemId, fetch: this.deps.fetch });
           if (!r.ok) throw new ToolError(`Could not read the duties: ${r.reason}.`);
           return { ...r.body, contract: MCP_CONTRACT, duties_contract: r.body.contract };
         }
@@ -94268,12 +95644,12 @@ var init_mcp = __esm({
           let systemId = typeof args.system === "string" ? args.system : null;
           if (!systemId) systemId = (await loadConfig(this.deps.cwd).catch(() => null))?.system_id ?? null;
           if (!systemId) throw new ToolError('Name a system (system: "<id>"), or run gac init in this checkout so .gacpro/config.json names one.');
-          const r = await fetchFacts({ baseUrl, token: this.requireToken(), systemId, fetch: this.deps.fetch });
+          const r = await fetchFacts({ baseUrl, token: this.requireToken(name), systemId, fetch: this.deps.fetch });
           if (!r.ok) throw new ToolError(`Could not read the facts: ${r.reason}.`);
           return { ...r.body, contract: MCP_CONTRACT, facts_contract: r.body.contract };
         }
         if (name === "list_incidents") {
-          const r = await fetchIncidents({ baseUrl, token: this.requireToken(), since: typeof args.since === "string" ? args.since : null, fetch: this.deps.fetch });
+          const r = await fetchIncidents({ baseUrl, token: this.requireToken(name), since: typeof args.since === "string" ? args.since : null, fetch: this.deps.fetch });
           if (!r.ok) throw new ToolError(`Could not read the incidents: ${r.reason}.`);
           return { ...r.body, contract: MCP_CONTRACT, incidents_contract: r.body.contract };
         }
@@ -94287,7 +95663,7 @@ var init_mcp = __esm({
             body,
             systemId,
             origin: baseUrl,
-            token: dryRun ? "" : this.requireToken(),
+            token: dryRun ? "" : this.requireToken(name),
             env: this.deps.env,
             fetch: this.deps.fetch,
             now: this.deps.now,
@@ -94303,7 +95679,7 @@ var init_mcp = __esm({
             gapKey: String(args.gap_key),
             mode: args.mode,
             baseUrl,
-            token: this.requireToken(),
+            token: this.requireToken(name),
             cwd: this.deps.cwd,
             run: this.deps.run,
             fetch: this.deps.fetch,
@@ -94368,6 +95744,19 @@ var init_mcp = __esm({
         }
       }
     };
+    TOOL_TOKEN_PURPOSES = {
+      list_enablers: "Coding agent setup",
+      explain_enabler: "Coding agent setup",
+      apply_enabler: "Coding agent setup",
+      list_gaps: "Gap fulfillment",
+      explain_gap: "Gap fulfillment",
+      fulfill_gap: "Gap fulfillment",
+      explain_control: "Gap fulfillment",
+      list_duties: "CI governance check",
+      get_facts: "CI governance check",
+      submit_evidence: "CI governance check",
+      list_incidents: "Incident deadlines export"
+    };
   }
 });
 
@@ -94378,7 +95767,7 @@ __export(enable_exports, {
   pickEnabler: () => pickEnabler,
   runEnableCli: () => runEnableCli
 });
-import { readFile as readFile16 } from "node:fs/promises";
+import { readFile as readFile17 } from "node:fs/promises";
 function pickEnabler(list2, code2, subject, systemId) {
   const same = list2.filter((e) => e.code === code2);
   if (!same.length) return { error: `${code2} is not in your current setup steps.` };
@@ -94431,7 +95820,7 @@ async function runEnableCli(argv, deps = {}) {
   }
   let cfg = {};
   try {
-    cfg = JSON.parse(await readFile16(gacFileForRead(cwd, "config.json"), "utf8"));
+    cfg = JSON.parse(await readFile17(gacFileForRead(cwd, "config.json"), "utf8"));
   } catch {
     cfg = {};
   }
@@ -94657,8 +96046,8 @@ __export(scan_exports, {
   runScanCli: () => runScanCli
 });
 import { execFile as execFile4 } from "node:child_process";
-import { lstat as lstat2, readFile as readFile17, readdir } from "node:fs/promises";
-import { basename as basename3, join as join14, relative as relative4, sep as sep3 } from "node:path";
+import { lstat as lstat2, readFile as readFile18, readdir } from "node:fs/promises";
+import { basename as basename4, join as join15, relative as relative5, sep as sep3 } from "node:path";
 import { promisify as promisify3 } from "node:util";
 async function gitFiles(root) {
   try {
@@ -94677,12 +96066,12 @@ async function walk(root, dir = root, out = []) {
   }
   for (const e of entries2.sort((a, b) => a.name < b.name ? -1 : 1)) {
     if (e.isSymbolicLink()) continue;
-    const full = join14(dir, e.name);
+    const full = join15(dir, e.name);
     if (e.isDirectory()) {
       if (!WALK_SKIP.has(e.name)) await walk(root, full, out);
       continue;
     }
-    if (e.isFile()) out.push(relative4(root, full).split(sep3).join("/"));
+    if (e.isFile()) out.push(relative5(root, full).split(sep3).join("/"));
   }
   return out;
 }
@@ -94693,7 +96082,7 @@ async function collectLocalFiles(root) {
   for (const p of paths) {
     if (!infraScanPathKind(p, "full")) continue;
     if (files.length >= LOCAL_SCAN_MAX_FILES) return { files, complete: false, cap: `${LOCAL_SCAN_MAX_FILES} files` };
-    const full = join14(root, ...p.split("/"));
+    const full = join15(root, ...p.split("/"));
     let st;
     try {
       st = await lstat2(full);
@@ -94703,7 +96092,7 @@ async function collectLocalFiles(root) {
     if (!st.isFile() || st.size > MAX_FILE_BYTES2) continue;
     if (bytes + st.size > LOCAL_SCAN_MAX_BYTES) return { files, complete: false, cap: `${LOCAL_SCAN_MAX_BYTES / (1024 * 1024)} MiB` };
     bytes += st.size;
-    files.push({ path: p, content: await readFile17(full, "utf8") });
+    files.push({ path: p, content: await readFile18(full, "utf8") });
   }
   return { files, complete: true, cap: null };
 }
@@ -94729,7 +96118,7 @@ async function buildUpload(root, origin, commit) {
       call_sites: it.call_sites.filter((c) => isRepoRelativePath(c.path))
     }))
   };
-  const target = (origin ? normalizeRepo(origin)?.split("/").slice(-2).join("/") : null) ?? `local/${basename3(root).replace(/[^A-Za-z0-9._-]/g, "-") || "repo"}`;
+  const target = (origin ? normalizeRepo(origin)?.split("/").slice(-2).join("/") : null) ?? `local/${basename4(root).replace(/[^A-Za-z0-9._-]/g, "-") || "repo"}`;
   const upload = fitUpload({ schema: SCAN_RESULTS_SCHEMA, target, source_commit: commit && /^[0-9a-f]{7,64}$/i.test(commit) ? commit : null, complete: local.complete, result });
   return { upload, cap: local.cap };
 }
@@ -94741,6 +96130,7 @@ async function gitOut(root, args) {
   }
 }
 async function runScanCli(argv, o = {}) {
+  const fail = withNext((m) => console.error(m));
   const opts = {};
   const flags = /* @__PURE__ */ new Set();
   for (let i = 0; i < argv.length; i++) {
@@ -94756,14 +96146,14 @@ async function runScanCli(argv, o = {}) {
   const root = await gitOut(cwd, ["rev-parse", "--show-toplevel"]) ?? cwd;
   let cfg = {};
   try {
-    cfg = JSON.parse(await readFile17(gacFileForRead(root, "config.json"), "utf8"));
+    cfg = JSON.parse(await readFile18(gacFileForRead(root, "config.json"), "utf8"));
   } catch {
     cfg = {};
   }
   const systemId = opts.system || envVar("SYSTEM_ID", env) || (typeof cfg.system_id === "string" ? cfg.system_id : void 0);
   const resolved = resolveOrigin({ flag: opts["base-url"], env, repoConfigBaseUrl: cfg.base_url });
   if (!resolved.ok) {
-    console.error(`Error: ${resolved.reason}.`);
+    fail(`Error: ${resolved.reason}.`);
     return 2;
   }
   for (const w of resolved.warnings) console.error(w);
@@ -94773,7 +96163,7 @@ async function runScanCli(argv, o = {}) {
   const { upload, cap } = await buildUpload(root, origin, commit);
   const v = validateScanResultsUpload(upload);
   if (!v.ok) {
-    console.error(`Error: the scan result failed validation (${v.errors.slice(0, 3).map((e) => `${e.path}: ${e.message}`).join("; ")}). Nothing was uploaded.`);
+    fail(`Error: the scan result failed validation (${v.errors.slice(0, 3).map((e) => `${e.path}: ${e.message}`).join("; ")}). Nothing was uploaded.`);
     return 1;
   }
   const lockRead = await readLockfileAt(root);
@@ -94793,12 +96183,12 @@ Dry run: nothing uploaded. Only the facts above would be sent (no file contents)
     return 0;
   }
   if (!systemId) {
-    console.error("Error: no system id. Run gac init first, or pass --system <id> (or set GACPRO_SYSTEM_ID).");
+    fail("Error: no system id. Run gac init first, or pass --system <id> (or set GACPRO_SYSTEM_ID).");
     return 2;
   }
   const token2 = envVar("TOKEN", env);
   if (!token2) {
-    console.error('Error: GACPRO_TOKEN is not set. Create a "Local repository scan" token for this system in Settings \u2192 API tokens.');
+    fail('Error: GACPRO_TOKEN is not set. Create a "Local repository scan" token for this system in Settings \u2192 API tokens.');
     return 2;
   }
   const f = o.fetch ?? globalThis.fetch;
@@ -94810,7 +96200,7 @@ Dry run: nothing uploaded. Only the facts above would be sent (no file contents)
       body: JSON.stringify(upload)
     });
   } catch {
-    console.error(`Error: could not reach ${baseUrl}. Nothing was uploaded.`);
+    fail(`Error: could not reach ${baseUrl}. Nothing was uploaded.`);
     return 1;
   }
   const body = await res3.json().catch(() => null);
@@ -94821,10 +96211,11 @@ Uploaded as customer-reported results (run ${String(body?.run_id ?? "?")}). Revi
     return reportBricks(f, baseUrl, systemId, token2, brickReport, flags.has("--json"));
   }
   const why = res3.status === 404 ? `this token can't upload scans for system ${systemId}; create a "Local repository scan" token for it` : res3.status === 401 ? "the token was rejected (revoked, expired or mistyped)" : res3.status === 413 ? "the result is over the 5 MiB limit; narrow the scan or push an SBOM from CI" : res3.status === 422 ? `GaCPro refused the result: ${JSON.stringify(body?.errors ?? body?.error ?? "").slice(0, 300)}` : `GaCPro answered HTTP ${res3.status}`;
-  console.error(`Error: ${why}.`);
+  fail(`Error: ${why}.`);
   return 1;
 }
 async function reportBricks(f, baseUrl, systemId, token2, report, json3) {
+  const fail = withNext((m) => console.error(m));
   let res3;
   try {
     res3 = await f(`${baseUrl}/api/ci/systems/${encodeURIComponent(systemId)}/brick-installations`, {
@@ -94833,7 +96224,7 @@ async function reportBricks(f, baseUrl, systemId, token2, report, json3) {
       body: JSON.stringify(report)
     });
   } catch {
-    console.error(`Error: the scan was uploaded, but ${baseUrl} could not be reached to report installed bricks. Run gac scan again.`);
+    fail(`Error: the scan was uploaded, but ${baseUrl} could not be reached to report installed bricks. Run gac scan again.`);
     return 1;
   }
   const body = await res3.json().catch(() => null);
@@ -94842,7 +96233,7 @@ async function reportBricks(f, baseUrl, systemId, token2, report, json3) {
     return 0;
   }
   const why = res3.status === 404 ? `this token can't report bricks for system ${systemId}` : res3.status === 401 ? "the token was rejected (revoked, expired or mistyped)" : res3.status === 422 ? `GaCPro refused the report: ${JSON.stringify(body?.errors ?? body?.error ?? "").slice(0, 300)}` : `GaCPro answered HTTP ${res3.status}`;
-  console.error(`Error: the scan was uploaded, but installed bricks were not reported: ${why}.`);
+  fail(`Error: the scan was uploaded, but installed bricks were not reported: ${why}.`);
   return 1;
 }
 var LOCAL_SCAN_MAX_FILES, LOCAL_SCAN_MAX_BYTES, MAX_FILE_BYTES2, WALK_SKIP;
@@ -94854,6 +96245,7 @@ var init_scan = __esm({
     init_apply_enabler();
     init_enablers_client();
     init_env();
+    init_setup();
     init_origin();
     LOCAL_SCAN_MAX_FILES = 4e3;
     LOCAL_SCAN_MAX_BYTES = 40 * 1024 * 1024;
@@ -94865,8 +96257,8 @@ var init_scan = __esm({
 // packages/gac-action/src/verification.ts
 import { createHash as createHash10 } from "node:crypto";
 import { execFile as execFile5 } from "node:child_process";
-import { readFile as readFile18 } from "node:fs/promises";
-import { join as join15, resolve as resolve6 } from "node:path";
+import { readFile as readFile19 } from "node:fs/promises";
+import { join as join16, resolve as resolve6 } from "node:path";
 async function verifyBundleSignature(doc, policy, expect = {}) {
   if (!policy.identity || !policy.issuer) throw new Error("Pin the GaCPro signer: --signer-identity and --signer-issuer (published at gacpro.io).");
   let bundle;
@@ -94903,7 +96295,7 @@ function runHookWith(hooks, run2 = defaultExec, now = () => Date.now()) {
     let report_sha256;
     if (spec.report) {
       try {
-        report_sha256 = createHash10("sha256").update(await readFile18(resolve6(spec.report))).digest("hex");
+        report_sha256 = createHash10("sha256").update(await readFile19(resolve6(spec.report))).digest("hex");
       } catch {
         report_sha256 = void 0;
       }
@@ -94925,7 +96317,7 @@ function tableDigestFrom(dir) {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}(\.[A-Za-z_][A-Za-z0-9_]{0,62})?$/.test(table)) return null;
     let text7;
     try {
-      text7 = await readFile18(join15(dir, side, `${table}.ndjson`), "utf8");
+      text7 = await readFile19(join16(dir, side, `${table}.ndjson`), "utf8");
     } catch {
       return null;
     }
@@ -94940,7 +96332,7 @@ function capsFrom(args, f, extra = {}) {
   return {
     fetch: (url3, init) => f(url3, init),
     ...args.hooks ? { runHook: runHookWith(args.hooks) } : {},
-    ...args.egressLogPath ? { egressLog: async () => readFile18(args.egressLogPath, "utf8").catch(() => null) } : {},
+    ...args.egressLogPath ? { egressLog: async () => readFile19(args.egressLogPath, "utf8").catch(() => null) } : {},
     ...args.parityDir ? { tableDigest: tableDigestFrom(args.parityDir) } : {},
     ...args.observations ? { observe: observationsFrom(args.observations) } : {},
     ...extra
@@ -95013,8 +96405,8 @@ __export(manual_runner_exports, {
   registerRunner: () => registerRunner,
   runManual: () => runManual
 });
-import { readFile as readFile19, writeFile as writeFile8, mkdir as mkdir8 } from "node:fs/promises";
-import { dirname as dirname6 } from "node:path";
+import { readFile as readFile20, writeFile as writeFile8, mkdir as mkdir8 } from "node:fs/promises";
+import { dirname as dirname7 } from "node:path";
 async function registerRunner(o) {
   if (!/^gcr_[A-Za-z0-9_-]{43}$/.test(o.code)) throw new Error("The registration code looks wrong (gcr_\u2026, from Setup \u2192 In-network collectors \u2192 Add a verification runner).");
   const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
@@ -95030,15 +96422,15 @@ async function registerRunner(o) {
   if (r.status !== 201) throw new Error("Registration refused: the code is unknown, used or expired. Ask an owner or admin for a new one.");
   const { collector_id } = await r.json();
   const id = { collector_id, private_key_pkcs8, public_key, api_url: api };
-  await mkdir8(dirname6(o.identityPath), { recursive: true });
+  await mkdir8(dirname7(o.identityPath), { recursive: true });
   await writeFile8(o.identityPath, JSON.stringify(id), { mode: 384 });
   return id;
 }
 async function runManual(args, deps = {}) {
   const f = deps.fetch ?? fetch;
   const now = deps.now ?? (() => /* @__PURE__ */ new Date());
-  const id = JSON.parse(await readFile19(args.identityPath, "utf8"));
-  const doc = JSON.parse(await readFile19(args.bundleFile, "utf8"));
+  const id = JSON.parse(await readFile20(args.identityPath, "utf8"));
+  const doc = JSON.parse(await readFile20(args.bundleFile, "utf8"));
   await (deps.verifySignature ?? verifyBundleSignature)(doc, args.signer);
   const manifest = await checkBundleForRun(doc, { bundle_sha256: doc.digest, runner_version: RUNNER_VERSION, environment: args.environment, now: now() });
   const run2 = await runVerificationBundle({ manifest, bundle_sha256: doc.digest, runner: { kind: "manual", version: RUNNER_VERSION }, caps: capsFrom(args, f), now, run_nonce: (deps.nonce ?? newRunNonce)() });
@@ -95072,7 +96464,7 @@ __export(verification_cli_exports, {
   signerPolicyFrom: () => signerPolicyFrom,
   untrustedMessage: () => untrustedMessage
 });
-import { readFile as readFile20 } from "node:fs/promises";
+import { readFile as readFile21 } from "node:fs/promises";
 function signerPolicyFrom(args, env, log = (m) => console.error(m)) {
   const identity = opt(args, "--signer-identity") ?? env.GACPRO_SIGNER_IDENTITY;
   const issuer = opt(args, "--signer-issuer") ?? env.GACPRO_SIGNER_ISSUER;
@@ -95112,7 +96504,7 @@ async function runVerifyCli(sub, args, env, f = fetch) {
         console.error("usage: gac verify-bundle <bundle.json> --signer-identity <uri> --signer-issuer <url>");
         return 2;
       }
-      const doc = JSON.parse(await readFile20(file2, "utf8"));
+      const doc = JSON.parse(await readFile21(file2, "utf8"));
       await verifyBundleSignature(doc, signer);
       const m = await checkBundleForRun(doc, { bundle_sha256: doc.digest, runner_version: RUNNER_VERSION, environment, now: /* @__PURE__ */ new Date() });
       console.log(`Bundle ${m.bundle_id} (${m.bundle_kind}) verified: signed by the pinned identity, ${m.probes.length} probe(s), expires ${m.expires_at}.`);
@@ -95132,10 +96524,10 @@ async function runVerifyCli(sub, args, env, f = fetch) {
       plan: opt(args, "--plan"),
       environment,
       signer,
-      hooks: hooksPath ? JSON.parse(await readFile20(hooksPath, "utf8")) : void 0,
+      hooks: hooksPath ? JSON.parse(await readFile21(hooksPath, "utf8")) : void 0,
       egressLogPath: opt(args, "--egress-log"),
       parityDir: opt(args, "--parity-dir"),
-      observations: obsPath ? JSON.parse(await readFile20(obsPath, "utf8")) : void 0,
+      observations: obsPath ? JSON.parse(await readFile21(obsPath, "utf8")) : void 0,
       identity: args.includes("--identity"),
       signResult: args.includes("--sign-result"),
       ciRunUrl: env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` : void 0
@@ -95182,10 +96574,10 @@ async function runRunnerCli(args, env, f = fetch) {
         bundleFile,
         environment,
         signer: signerPolicyFrom(args, env),
-        hooks: hooksPath ? JSON.parse(await readFile20(hooksPath, "utf8")) : void 0,
+        hooks: hooksPath ? JSON.parse(await readFile21(hooksPath, "utf8")) : void 0,
         egressLogPath: opt(args, "--egress-log"),
         parityDir: opt(args, "--parity-dir"),
-        observations: obsPath ? JSON.parse(await readFile20(obsPath, "utf8")) : void 0
+        observations: obsPath ? JSON.parse(await readFile21(obsPath, "utf8")) : void 0
       }, { fetch: f });
       const body = out.body;
       if (out.status !== 201) {
@@ -95630,7 +97022,7 @@ async function pullBundle(args, cacheDir = join(process.cwd(), ".gacpro", ".cach
 
 // packages/gac-action/src/cli.ts
 init_evaluate();
-import { access as access2, appendFile, constants, readFile as readFile21 } from "node:fs/promises";
+import { access as access2, appendFile, constants, readFile as readFile22 } from "node:fs/promises";
 import { execFile as execFile6 } from "node:child_process";
 import { promisify as promisify4 } from "node:util";
 
@@ -96756,10 +98148,121 @@ async function runContext(args) {
 
 // packages/gac-action/src/cli.ts
 init_errors();
+init_setup();
 init_env();
 init_origin();
 init_version();
 init_customer_cli();
+
+// packages/gac-action/src/oidc.ts
+init_errors();
+var REEXCHANGE_BEFORE_MS = 6e4;
+function parseAuthMode(v) {
+  const m = (v ?? "").trim().toLowerCase() || "auto";
+  if (m === "auto" || m === "oidc" || m === "token") return m;
+  throw new ConfigError(`auth must be auto, oidc or token (got "${m.slice(0, 20)}")`, void 0, "set the action input auth: auto");
+}
+function oidcAudience(workspaceId, systemId) {
+  return `gacpro-ci:${workspaceId}:${systemId}`;
+}
+function oidcAvailable(env) {
+  return !!(env.ACTIONS_ID_TOKEN_REQUEST_URL && env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
+}
+function canRecord(auth) {
+  return auth.scopes === null || auth.scopes.includes("checks:write");
+}
+async function requestIdToken(audience, deps) {
+  const base3 = deps.env.ACTIONS_ID_TOKEN_REQUEST_URL, bearer = deps.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  if (!base3 || !bearer) {
+    throw new ConfigError("GitHub OIDC is not available in this job.", "The workflow needs `permissions: id-token: write`.", "add `permissions: { id-token: write, contents: read }` to the job");
+  }
+  const url3 = `${base3}${base3.includes("?") ? "&" : "?"}audience=${encodeURIComponent(audience)}`;
+  let res3;
+  try {
+    res3 = await deps.fetch(url3, { headers: { Authorization: `bearer ${bearer}`, Accept: "application/json" } });
+  } catch {
+    throw new PlatformError("Could not reach GitHub for an OIDC ID token.", void 0, "run the job again");
+  }
+  const body = res3.ok ? await res3.json().catch(() => null) : null;
+  if (!res3.ok || typeof body?.value !== "string" || !body.value) {
+    throw new PlatformError(`GitHub did not issue an OIDC ID token (HTTP ${res3.status}).`, void 0, "check the job has `permissions: id-token: write`");
+  }
+  return body.value;
+}
+async function exchangeIdToken(baseUrl, idToken, deps) {
+  const url3 = `${baseUrl}/api/ci/oidc/exchange`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let res3;
+    try {
+      res3 = await deps.fetch(url3, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ id_token: idToken }) });
+    } catch {
+      throw new PlatformError(`Could not reach ${baseUrl} to exchange the GitHub OIDC token. Nothing was sent.`, void 0, "check the network, then run the job again");
+    }
+    if (res3.status === 503 && attempt === 0) {
+      deps.log("gac: GaCPro answered 503 to the OIDC exchange; retrying once");
+      continue;
+    }
+    if (res3.status === 404) {
+      throw new ConfigError(
+        "GaCPro did not accept this repository's GitHub OIDC token.",
+        "No CI trust matches this repository, workflow, branch and audience, or the ID token was already used.",
+        "add the repository under the system's CI sign-in in GaCPro, and check workspace-id and system-id"
+      );
+    }
+    if (!res3.ok) throw new PlatformError(`GaCPro answered HTTP ${res3.status} to the OIDC exchange.`, void 0, "run the job again; if it repeats, use auth: token");
+    const b = await res3.json().catch(() => null);
+    if (!b || typeof b.token !== "string" || !b.token || !Array.isArray(b.scopes)) {
+      throw new PlatformError("GaCPro returned an unreadable OIDC exchange answer.", void 0, "run the job again");
+    }
+    const exp = typeof b.expires_at === "string" ? Date.parse(b.expires_at) : NaN;
+    const expiresAt = Number.isFinite(exp) ? exp : deps.now() + (typeof b.expires_in === "number" ? b.expires_in : 600) * 1e3;
+    if (deps.env.GITHUB_ACTIONS === "true") deps.log(`::add-mask::${b.token}`);
+    return { token: b.token, source: "oidc", scopes: b.scopes.filter((s) => typeof s === "string"), expiresAt };
+  }
+  throw new PlatformError("GaCPro answered 503 twice to the OIDC exchange.", void 0, "run the job again");
+}
+var CiTokenSource = class {
+  constructor(input2, deps) {
+    this.input = input2;
+    this.deps = deps;
+  }
+  input;
+  deps;
+  current = null;
+  async viaOidc() {
+    const ws2 = this.input.workspaceId;
+    if (!ws2) throw new ConfigError("OIDC sign-in needs the workspace id.", void 0, "set the action input workspace-id (or GACPRO_WORKSPACE_ID)");
+    const idToken = await requestIdToken(oidcAudience(ws2, this.input.systemId), this.deps);
+    return exchangeIdToken(this.input.baseUrl, idToken, this.deps);
+  }
+  stored() {
+    if (!this.input.storedToken) {
+      throw new ConfigError("GACPRO_TOKEN is not set.", void 0, "set the GACPRO_TOKEN secret, or use auth: oidc with `permissions: id-token: write`");
+    }
+    return { token: this.input.storedToken, source: "token", scopes: null, expiresAt: null };
+  }
+  async resolve() {
+    const { mode } = this.input;
+    if (mode === "token") return this.stored();
+    if (mode === "oidc") return this.viaOidc();
+    if (!oidcAvailable(this.deps.env) || !this.input.workspaceId) return this.stored();
+    try {
+      return await this.viaOidc();
+    } catch (err) {
+      if (!this.input.storedToken) throw err;
+      this.deps.log(`gac: OIDC sign-in failed (${err instanceof Error ? err.message : "error"}); using GACPRO_TOKEN`);
+      return this.stored();
+    }
+  }
+  async get() {
+    const c = this.current;
+    if (c && (c.expiresAt === null || c.expiresAt - this.deps.now() > REEXCHANGE_BEFORE_MS)) return c;
+    this.current = c?.source === "oidc" ? await this.viaOidc() : await this.resolve();
+    return this.current;
+  }
+};
+
+// packages/gac-action/src/cli.ts
 function getSubcommand(argv) {
   const args = argv.slice(2);
   if (!args[0] || args[0].startsWith("--")) return null;
@@ -96782,14 +98285,16 @@ function parseArgs(argv) {
   const system = opts.system || envVar("SYSTEM_ID");
   const commit = opts.commit || process.env.GITHUB_SHA || process.env.CI_COMMIT_SHA;
   const baseUrl = requireOrigin({ flag: opts["base-url"] });
-  if (!token2 || !system) {
+  const auth = parseAuthMode(opts.auth || envVar("AUTH"));
+  const needsToken = auth === "token" || auth === "auto" && !oidcAvailable(process.env);
+  if (needsToken && !token2 || !system) {
     console.error("Error: --token and --system are required.");
     console.error("  --token can also be set via GACPRO_TOKEN env var");
     console.error("  --system can also be set via GACPRO_SYSTEM_ID env var");
     printUsage();
     return null;
   }
-  return { token: token2, system, commit, baseUrl, identity: opts["signer-identity"], issuer: opts["signer-issuer"], facts: opts.facts || envVar("FACTS") || defaultFactsPath(), workspaceSlug: opts["oci-workspace"], workspaceId: opts["workspace-id"], reference: opts["oci-reference"] };
+  return { token: token2 ?? "", auth, system, commit, baseUrl, identity: opts["signer-identity"], issuer: opts["signer-issuer"], facts: opts.facts || envVar("FACTS") || defaultFactsPath(), workspaceSlug: opts["oci-workspace"], workspaceId: opts["workspace-id"], reference: opts["oci-reference"] };
 }
 function printUsage() {
   console.log(`
@@ -96802,6 +98307,7 @@ Commands:
   status                Show current compliance posture
   obligations           List obligations by framework with status
   duties                List the system's duties per control (--json: gacpro-duties@1, for bricks)
+  facts --json          Print the system's facts (gacpro-facts@1) unchanged, for bricks ("CI governance check" token)
   explain <id>          Explain a requirement in plain language
   doctor                Check this checkout is ready: token, system, facts, signer, OPA, reach
   mcp                   Serve the GaCPro MCP tools to a coding agent over stdio (gacpro-mcp@4)
@@ -96810,6 +98316,7 @@ Commands:
                         (--preview plans only; --issue files a GitHub/GitLab issue instead)
   scan                  Scan this checkout locally and upload only the extracted facts
   evidence submit       Submit a GaCPro brick's evidence outbox (results only) for this system
+  evidence kill-switch  Record a fix kit's kill-switch test (before its evidence rows; "CI governance check" token)
   fleet-status --org <slug>  Show org-wide governance status (org token required)
   bulk-init <file>      Batch register + configure repos from a file
   add-usecase           Register a new AI use case
@@ -96834,6 +98341,7 @@ Verify options (gac verify / gac runner verify):
 
 Evaluate options:
   --token <token>       GaCPro API token (or GACPRO_TOKEN env)
+  --auth auto|oidc|token  Sign in with GitHub OIDC (needs id-token: write and --workspace-id) or the token (or GACPRO_AUTH; default auto)
   --system <id>         AI system ID (or GACPRO_SYSTEM_ID env)
   --commit <sha>        Commit SHA (auto-detected from GITHUB_SHA)
   --base-url <url>      GaCPro API base URL (default: ${DEFAULT_BASE_URL})
@@ -96965,7 +98473,8 @@ function originFor(origin, repoConfigBaseUrl) {
   if (w) console.error(w);
   return origin;
 }
-function parseGenericArgs(argv) {
+var CI_GOVERNANCE_CHECK = "CI governance check";
+function parseGenericArgs(argv, purposeLabel = CI_GOVERNANCE_CHECK) {
   const args = argv.slice(2);
   const opts = {};
   let positional;
@@ -96981,19 +98490,39 @@ function parseGenericArgs(argv) {
       positional = arg;
     }
   }
-  const token2 = opts.token || envVar("TOKEN");
-  if (!token2) {
-    console.error("Error: --token is required (or set GACPRO_TOKEN env var).");
-    return null;
-  }
+  const tok = checkToken(opts.token || envVar("TOKEN"), purposeLabel);
+  if (!tok.ok) throw tok.error;
   return {
-    token: token2,
+    token: tok.token,
+    tokenLine: tok.line,
+    purposeLabel,
     baseUrl: requireOrigin({ flag: opts["base-url"] }),
     system: opts.system || envVar("SYSTEM_ID"),
     org: opts.org || envVar("ORG"),
     json: opts.json === "true",
     positional
   };
+}
+function flagValue(argv, flag2) {
+  const i = argv.indexOf(flag2);
+  return i >= 0 && i + 1 < argv.length && !argv[i + 1].startsWith("--") ? argv[i + 1] : void 0;
+}
+async function offerInit(co) {
+  if (!canPrompt() || co.problem !== "missing" || co.note?.startsWith("More than one")) return false;
+  const where = co.root ?? process.cwd();
+  const { createInterface: createInterface3 } = await import("node:readline/promises");
+  const rl = createInterface3({ input: process.stdin, output: process.stderr });
+  let answer = "";
+  try {
+    answer = await rl.question(`This folder isn't set up for GaCPro. Run gac init in ${where} now? It needs a "Command-line setup" token in GACPRO_TOKEN. [y/N] `);
+  } finally {
+    rl.close();
+  }
+  if (!/^y(es)?$/i.test(answer.trim())) return false;
+  const tok = checkToken(envVar("TOKEN"), "Command-line setup");
+  if (!tok.ok) throw tok.error;
+  await runInit({ token: tok.token, baseUrl: requireOrigin({ flag: flagValue(process.argv, "--base-url") }), workDir: where, skills: true });
+  return true;
 }
 function parseInitArgs(argv) {
   const args = argv.slice(2);
@@ -97086,22 +98615,30 @@ async function main() {
     await runInit(initArgs);
     return;
   }
-  if (subcommand === "status" || subcommand === "obligations" || subcommand === "duties" || subcommand === "explain") {
-    const cliOpts = parseGenericArgs(process.argv);
-    if (!cliOpts) {
-      process.exitCode = 1;
-      return;
+  if (subcommand === "status" || subcommand === "obligations" || subcommand === "duties" || subcommand === "explain" || subcommand === "facts") {
+    const co = findCheckout(process.cwd());
+    if (co.note) console.error(co.note);
+    if (!co.config && !flagValue(process.argv, "--system") && !envVar("SYSTEM_ID")) {
+      if (await offerInit(co)) return;
+      throw notSetUpError(co);
     }
-    const config2 = await loadConfig(process.cwd());
-    const systemId = cliOpts.system || config2.system_id;
+    const cliOpts = parseGenericArgs(process.argv);
+    const systemId = requireSystem(cliOpts.system, co);
     const token2 = cliOpts.token;
-    const baseUrl = originFor(cliOpts.baseUrl, config2.base_url);
+    const baseUrl = originFor(cliOpts.baseUrl, co.config?.base_url);
+    console.error(bannerLine({ co, systemId, origin: baseUrl }));
+    console.error(tokenLine(cliOpts.tokenLine, cliOpts.purposeLabel, await fetchTokenSelf({ baseUrl, token: token2 }), systemId));
     if (subcommand === "status") {
       await runStatus({ token: token2, baseUrl, systemId, json: cliOpts.json });
     } else if (subcommand === "obligations") {
       await runObligations({ token: token2, baseUrl, systemId, json: cliOpts.json });
     } else if (subcommand === "duties") {
       await runDuties({ token: token2, baseUrl, systemId, json: cliOpts.json });
+    } else if (subcommand === "facts") {
+      const { fetchFacts: fetchFacts2 } = await Promise.resolve().then(() => (init_exports_client(), exports_client_exports));
+      const r = await fetchFacts2({ baseUrl, token: token2, systemId });
+      if (!r.ok) throw new ConfigError(`Facts not read: ${r.reason}.`, void 0, r.status === 404 || r.status === 401 ? 'load a "CI governance check" token for this system, then run gac facts again' : void 0);
+      console.log(JSON.stringify(r.body, null, 2));
     } else if (subcommand === "explain") {
       const reqId = cliOpts.positional;
       if (!reqId) {
@@ -97115,21 +98652,13 @@ async function main() {
     return;
   }
   if (subcommand === "fleet-status") {
-    const cliOpts = parseGenericArgs(process.argv);
-    if (!cliOpts) {
-      process.exitCode = 1;
-      return;
-    }
+    const cliOpts = parseGenericArgs(process.argv, "organization");
     const orgSlug = cliOpts.org ?? (await loadConfig(process.cwd()).catch(() => null))?.org_slug;
     await runFleetStatus({ token: cliOpts.token, baseUrl: cliOpts.baseUrl, orgSlug, json: cliOpts.json });
     return;
   }
   if (subcommand === "bulk-init") {
-    const cliOpts = parseGenericArgs(process.argv);
-    if (!cliOpts) {
-      process.exitCode = 1;
-      return;
-    }
+    const cliOpts = parseGenericArgs(process.argv, "organization");
     const reposFile = cliOpts.positional;
     if (!reposFile) {
       console.error("Error: bulk-init requires a repos file path.");
@@ -97152,13 +98681,11 @@ async function main() {
     return;
   }
   if (subcommand === "update-system") {
-    const cliOpts = parseGenericArgs(process.argv);
-    if (!cliOpts) {
-      process.exitCode = 1;
-      return;
-    }
-    const config2 = await loadConfig(process.cwd());
-    const systemId = cliOpts.system || config2.system_id;
+    const co = findCheckout(process.cwd());
+    if (co.note) console.error(co.note);
+    const cliOpts = parseGenericArgs(process.argv, "Command-line setup");
+    const config2 = { system_id: requireSystem(cliOpts.system, co), base_url: co.config?.base_url };
+    const systemId = config2.system_id;
     const token2 = cliOpts.token;
     const baseUrl = originFor(cliOpts.baseUrl, config2.base_url);
     const argv = process.argv.slice(2);
@@ -97191,30 +98718,26 @@ async function main() {
     return;
   }
   if (subcommand === "add-usecase") {
-    const cliOpts = parseGenericArgs(process.argv);
-    if (!cliOpts) {
-      process.exitCode = 1;
-      return;
-    }
-    const config2 = await loadConfig(process.cwd());
+    const co = findCheckout(process.cwd());
+    if (co.note) console.error(co.note);
+    const cliOpts = parseGenericArgs(process.argv, "Command-line setup");
+    const config2 = { system_id: requireSystem(cliOpts.system, co), base_url: co.config?.base_url };
     await runAddUsecase({
       token: cliOpts.token,
       baseUrl: originFor(cliOpts.baseUrl, config2.base_url),
-      systemId: cliOpts.system || config2.system_id
+      systemId: config2.system_id
     });
     return;
   }
   if (subcommand === "context") {
-    const cliOpts = parseGenericArgs(process.argv);
-    if (!cliOpts) {
-      process.exitCode = 1;
-      return;
-    }
-    const config2 = await loadConfig(process.cwd());
+    const co = findCheckout(process.cwd());
+    if (co.note) console.error(co.note);
+    const cliOpts = parseGenericArgs(process.argv, "Command-line setup");
+    const config2 = { system_id: requireSystem(cliOpts.system, co), base_url: co.config?.base_url };
     await runContext({
       token: cliOpts.token,
       baseUrl: originFor(cliOpts.baseUrl, config2.base_url),
-      systemId: cliOpts.system || config2.system_id,
+      systemId: config2.system_id,
       workDir: process.cwd()
     });
     return;
@@ -97224,6 +98747,13 @@ async function main() {
     process.exitCode = 2;
     return;
   }
+  const tokenSource = new CiTokenSource(
+    { mode: args.auth, baseUrl: args.baseUrl, workspaceId: args.workspaceId || envVar("WORKSPACE_ID"), systemId: args.system, storedToken: args.token || void 0 },
+    { env: process.env, fetch: globalThis.fetch, now: () => Date.now(), log: (l) => console.log(l) }
+  );
+  const firstAuth = await tokenSource.get();
+  args.token = firstAuth.token;
+  if (firstAuth.source === "oidc") console.log(`gac: signed in with GitHub OIDC (${firstAuth.scopes?.join(", ")})`);
   try {
     await access2(args.facts, constants.R_OK);
   } catch {
@@ -97279,7 +98809,7 @@ async function main() {
   }
   let facts;
   try {
-    facts = JSON.parse(await readFile21(args.facts, "utf8"));
+    facts = JSON.parse(await readFile22(args.facts, "utf8"));
   } catch (err) {
     throw new ConfigError(
       `Failed to read facts file: ${args.facts}`,
@@ -97311,7 +98841,11 @@ async function main() {
   } catch (err) {
     console.warn("Warning: could not write .gacpro/results.json:", err);
   }
-  const gateReason = await postResults(args, bundle, results, baseline);
+  const postAuth = await tokenSource.get();
+  args.token = postAuth.token;
+  let gateReason = null;
+  if (canRecord(postAuth)) gateReason = await postResults(args, bundle, results, baseline);
+  else console.log("Results not recorded: this run can read the policy bundle only (pull request or non-default branch). The check still reports pass or fail.");
   const superseded = supersededLines(gateReason, args.system);
   if (superseded) {
     for (const l of superseded) console.error(l);
@@ -97340,7 +98874,7 @@ async function main() {
     let prNumber = null;
     if (process.env.GITHUB_EVENT_PATH) {
       try {
-        const event = JSON.parse(await readFile21(process.env.GITHUB_EVENT_PATH, "utf8"));
+        const event = JSON.parse(await readFile22(process.env.GITHUB_EVENT_PATH, "utf8"));
         prNumber = event?.pull_request?.number ?? event?.number ?? null;
       } catch {
       }
@@ -97398,8 +98932,8 @@ async function refreshAgentsMdAfterCommand() {
 `);
   } catch {
   }
-  const { existsSync: existsSync2 } = await import("node:fs");
-  if (!existsSync2("AGENTS.md")) return;
+  const { existsSync: existsSync3 } = await import("node:fs");
+  if (!existsSync3("AGENTS.md")) return;
   const note = (m) => process.stderr.write(`AGENTS.md: ${m}
 `);
   const token2 = envVar("TOKEN");
@@ -97422,11 +98956,22 @@ async function refreshAgentsMdAfterCommand() {
   else if (r.status === "would_update") note(`dry run, nothing written (a real run would refresh the setup steps: ${r.count} open)`);
   else if (r.status === "skipped" || r.status === "refused") note(`setup steps not refreshed: ${r.reason}`);
 }
-main().then(() => refreshAgentsMdAfterCommand()).catch((err) => {
+main().then(() => refreshAgentsMdAfterCommand()).catch(async (err) => {
   const verbose = process.argv.includes("--verbose") || !!process.env.DEBUG;
   const { message, code: code2 } = formatError(err, verbose);
   console.error(message);
   process.exitCode = code2;
+  if (err instanceof ConfigError && getSubcommand(process.argv) !== "doctor" && getSubcommand(process.argv) !== "mcp") {
+    try {
+      const { runDoctor: runDoctor2, defaultDoctorDeps: defaultDoctorDeps2 } = await Promise.resolve().then(() => (init_doctor(), doctor_exports));
+      const { findCheckout: fc, doctorLinesFor: doctorLinesFor2 } = await Promise.resolve().then(() => (init_setup(), setup_exports));
+      const co = fc(process.cwd());
+      const deps = { ...defaultDoctorDeps2(), opaAvailable: async () => true, selfSha256: void 0, installedIntegrity: async () => null };
+      const report = await runDoctor2({ offline: true, workDir: co.root ?? process.cwd(), systemId: flagValue(process.argv, "--system"), baseUrl: flagValue(process.argv, "--base-url") }, deps);
+      for (const l of doctorLinesFor2(report.checks)) console.error(l);
+    } catch {
+    }
+  }
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) appendFile(summary, failureStepSummary(err)).catch(() => void 0);
 });

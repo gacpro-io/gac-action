@@ -16,8 +16,17 @@ inputs:
     required: false
     default: 'false'
   token:
-    description: 'GaCPro API token (repository secret GACPRO_TOKEN)'
-    required: true
+    description: 'GaCPro API token (repository secret GACPRO_TOKEN). Not needed with GitHub OIDC sign-in.'
+    required: false
+    default: ''
+  auth:
+    description: 'auto (GitHub OIDC when the job has id-token: write and workspace-id is set, else the token), oidc (never falls back) or token'
+    required: false
+    default: 'auto'
+  workspace-id:
+    description: 'GaCPro workspace ID; needed for GitHub OIDC sign-in (the audience is gacpro-ci:<workspace-id>:<system-id>)'
+    required: false
+    default: ''
   system-id:
     description: 'AI system ID in GaCPro'
     required: true
@@ -67,6 +76,8 @@ runs:
         SIGNER_ISSUER: ${{ inputs.signer-issuer }}
         GACPRO_PROPOSE: ${{ inputs.propose }}
         GACPRO_TOKEN: ${{ inputs.token }}
+        GACPRO_AUTH: ${{ inputs.auth }}
+        GACPRO_WORKSPACE_ID: ${{ inputs.workspace-id }}
         GACPRO_SYSTEM_ID: ${{ inputs.system-id }}
         GACPRO_BASE_URL: ${{ inputs.base-url }}
         GACPRO_COMMENT: ${{ inputs.comment }}
@@ -78,7 +89,7 @@ runs:
         # same job; RUNNER_TEMP is per job and outside the repository. The step still fails as before.
         set +e
         node "${{ github.action_path }}/dist/release/cli.mjs" evaluate \
-          --token "$GACPRO_TOKEN" \
+          --auth "$GACPRO_AUTH" \
           --system "$GACPRO_SYSTEM_ID" \
           --base-url "$GACPRO_BASE_URL" \
           --commit "${{ github.sha }}" "${args[@]}"
